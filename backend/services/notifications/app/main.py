@@ -1,11 +1,11 @@
 import asyncio
 import logging
 
-from app.domain.handlers import on_user_registered
 from app.infra.config import settings
 from libs.events import OrderCreated, UserRegistered
 from libs.rabbit import Rabbit
-from services.notifications.app.domain.handlers import on_order_created
+from services.notifications.app.services.order_handler import on_order_created
+from services.notifications.app.services.user_handler import on_user_registered
 
 
 async def main():

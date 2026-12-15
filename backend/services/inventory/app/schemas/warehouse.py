@@ -85,3 +85,10 @@ class WarehouseRead(BaseModel):
     adress: str
     is_active: bool
     cells: list[WarehouseCellRead] | list[None] = Field(default_factory=list[None])
+
+
+class WarehouseUpdate(BaseModel):
+    name: str | None = None
+    address: str | None = None
+    is_active: bool | None = None
+    cells: list[WarehouseCellRead] | list[None] = [None]
