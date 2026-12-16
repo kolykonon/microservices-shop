@@ -5,14 +5,16 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Enum, Index, Numeric
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.infra.db import Base
+from app.core.db import Base
 from libs.mixins import IDMixin, TimeStampMixin
 
 if TYPE_CHECKING:
-    from app.domain.models.order_item import OrderItem
+    from app.models.order_item import OrderItem
 
 
 class OrderStatus(StrEnum):
+    """Возможные статусы заказа."""
+
     PENDING = "pending"
     RESERVED = "reserved"
     PAID = "paid"
@@ -20,6 +22,8 @@ class OrderStatus(StrEnum):
 
 
 class Order(Base, IDMixin, TimeStampMixin):
+    """Заказ пользователя с итоговой стоимостью, статусом и позициями."""
+
     __tablename__ = "orders"
     __table_args__ = (Index("idx_orders_user_created", "user_id", "created_at"),)
 

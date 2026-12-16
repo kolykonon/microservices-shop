@@ -8,6 +8,8 @@ BASE_DIR = Path(__file__).resolve().parents[4]
 
 
 class Settings(BaseSettings):
+    """Настройки PostgreSQL, RabbitMQ, сервиса корзины и ключа JWT."""
+
     model_config = SettingsConfigDict(
         case_sensitive=False,
         extra="ignore",

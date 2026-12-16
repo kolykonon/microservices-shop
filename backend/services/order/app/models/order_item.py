@@ -4,14 +4,16 @@ from typing import TYPE_CHECKING
 from sqlalchemy import CheckConstraint, ForeignKey, Numeric, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.infra.db import Base
+from app.core.db import Base
 from libs.mixins import IDMixin
 
 if TYPE_CHECKING:
-    from app.domain.models.order import Order
+    from app.models.order import Order
 
 
 class OrderItem(Base, IDMixin):
+    """Товар в заказе с количеством и ценой за единицу на момент оформления."""
+
     __tablename__ = "order_items"
     __table_args__ = (
         UniqueConstraint("order_id", "product_id"),

@@ -3,10 +3,12 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict
 
-from app.domain.models.order import OrderStatus
+from app.models.order import OrderStatus
 
 
 class OrderItemRead(BaseModel):
+    """Данные позиции заказа в ответе API."""
+
     model_config = ConfigDict(from_attributes=True)
 
     product_id: int
@@ -15,6 +17,8 @@ class OrderItemRead(BaseModel):
 
 
 class OrderRead(BaseModel):
+    """Данные сохранённого заказа с позициями и датами изменений."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: int
