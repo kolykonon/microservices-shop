@@ -10,6 +10,8 @@ from libs.mixins import CreatedAtMixin, IDMixin
 
 
 class OutboxMessage(Base, IDMixin, CreatedAtMixin):
+    """Запись outbox с данными события, ключом маршрутизации и временем публикации."""
+
     __tablename__ = "outbox_messages"
 
     event_type: Mapped[str] = mapped_column(String(100), nullable=False)

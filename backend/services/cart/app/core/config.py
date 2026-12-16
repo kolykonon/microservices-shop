@@ -8,6 +8,8 @@ BASE_DIR = Path(__file__).resolve().parents[4]
 
 
 class Settings(BaseSettings):
+    """Хранит параметры подключений, корзины и проверки JWT."""
+
     model_config = SettingsConfigDict(
         case_sensitive=False,
         extra="ignore",

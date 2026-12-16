@@ -13,10 +13,16 @@ from app.utils.jwt_token import (
 
 @pytest.fixture(scope="module")
 def payload():
+    """Подготовить исходные данные для тестов выпуска JWT.
+
+    Returns:
+        Словарь с тестовым идентификатором пользователя в поле `sub`.
+    """
     return {"sub": 15}
 
 
 def test_calculate_lifetime():
+    """Проверить сроки действия обоих типов JWT и отклонение неизвестного типа."""
     assert _calculate_lifetime(settings.jwt_access_token_type) == timedelta(
         minutes=settings.jwt_access_token_expire_minutes
     )
@@ -28,6 +34,11 @@ def test_calculate_lifetime():
 
 
 def test_form_jwt_payload(payload):
+    """Проверить значения и типы служебных полей access-токена.
+
+    Args:
+        payload: Исходные тестовые данные для формирования JWT.
+    """
     formed_payload = _form_jwt_payload(payload, settings.jwt_access_token_type)
     assert isinstance(formed_payload["iat"], datetime)
     assert isinstance(formed_payload["exp"], datetime)
@@ -39,6 +50,11 @@ def test_form_jwt_payload(payload):
 
 
 def test_encode_token(payload):
+    """Проверить типы токена, его идентификатора и времени истечения при выпуске.
+
+    Args:
+        payload: Исходные тестовые данные для выпуска JWT.
+    """
     access_token = encode_token(payload, settings.jwt_access_token_type)
     assert isinstance(access_token.jti, str)
     assert isinstance(access_token.token, str)

@@ -8,6 +8,8 @@ SERVICE_DIR = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
+    """Настройки подключений и JWT, загружаемые из окружения и файла `.env`."""
+
     model_config = SettingsConfigDict(
         env_file=SERVICE_DIR / ".env", case_sensitive=False
     )

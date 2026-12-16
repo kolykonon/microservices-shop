@@ -10,7 +10,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    """Upgrade schema."""
+    """Создать таблицу пользователей с уникальным email."""
     op.create_table(
         "users",
         sa.Column("email", sa.String(length=100), nullable=False),
@@ -29,5 +29,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Downgrade schema."""
+    """Удалить таблицу пользователей."""
     op.drop_table("users")

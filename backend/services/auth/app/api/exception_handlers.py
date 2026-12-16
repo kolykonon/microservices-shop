@@ -18,9 +18,24 @@ STATUS_CODES = {
 
 
 async def domain_error_handler(request: Request, exc: DomainError) -> JSONResponse:
+    """Преобразовать доменную ошибку в HTTP-ответ.
+
+    Args:
+        request: Запрос, при обработке которого возникла ошибка.
+        exc: Доменная ошибка с сообщением для клиента.
+
+    Returns:
+        JSON-ответ с сообщением и HTTP-статусом для данного типа ошибки.
+        Для типов без отдельного статуса используется 400.
+    """
     status_code = STATUS_CODES.get(type(exc), status.HTTP_400_BAD_REQUEST)
     return JSONResponse(status_code=status_code, content={"detail": exc.message})
 
 
 def register_exception_handlers(app: FastAPI) -> None:
+    """Зарегистрировать обработчик доменных ошибок.
+
+    Args:
+        app: Приложение FastAPI, в котором нужно зарегистрировать обработчик.
+    """
     app.add_exception_handler(DomainError, domain_error_handler)

@@ -14,6 +14,19 @@ EVENTS: dict[str, type[Event]] = {
 
 
 async def publish_batch(rabbit: Rabbit, batch_size: int) -> int:
+    """Опубликовать пакет событий из outbox и сохранить отметки о публикации.
+
+    Args:
+        rabbit: Клиент для публикации событий в RabbitMQ.
+        batch_size: Максимальное число событий в пакете.
+
+    Returns:
+        Количество опубликованных событий в пакете.
+
+    Raises:
+        KeyError: Ключ маршрутизации записи отсутствует в реестре событий.
+        ValidationError: Данные записи не соответствуют схеме события.
+    """
     async with session_factory() as session:
         repo = OutboxRepo(session)
         messages = await repo.get_unpublished(batch_size)
@@ -28,6 +41,16 @@ async def publish_batch(rabbit: Rabbit, batch_size: int) -> int:
 async def run_outbox_relay(
     rabbit: Rabbit, interval: float = 1.0, batch_size: int = 100
 ) -> None:
+    """Публиковать события из outbox в фоновом цикле до отмены задачи.
+
+    Args:
+        rabbit: Клиент для публикации событий в RabbitMQ.
+        interval: Пауза в секундах после неполного пакета или ошибки публикации.
+        batch_size: Максимальное число событий за одну итерацию.
+
+    Raises:
+        asyncio.CancelledError: Фоновая задача отменена при остановке приложения.
+    """
     while True:
         try:
             published = await publish_batch(rabbit, batch_size)

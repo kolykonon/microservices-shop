@@ -7,6 +7,14 @@ from libs.rabbit import Rabbit
 
 
 def get_rabbit(request: Request) -> Rabbit:
+    """Получить клиент RabbitMQ из состояния приложения.
+
+    Args:
+        request: Запрос к приложению, установившему соединение с RabbitMQ.
+
+    Returns:
+        Клиент RabbitMQ, подключённый при запуске приложения.
+    """
     return request.app.state.rabbit
 
 

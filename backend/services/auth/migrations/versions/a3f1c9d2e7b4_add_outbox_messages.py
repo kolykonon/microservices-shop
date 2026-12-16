@@ -11,6 +11,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    """Создать таблицу outbox и индекс по времени публикации."""
     op.create_table(
         "outbox_messages",
         sa.Column("event_type", sa.String(length=100), nullable=False),
@@ -34,5 +35,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Удалить индекс по времени публикации и таблицу outbox."""
     op.drop_index(op.f("ix_outbox_messages_published_at"), table_name="outbox_messages")
     op.drop_table("outbox_messages")

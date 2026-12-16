@@ -6,6 +6,8 @@ from libs.mixins import IDMixin, TimeStampMixin
 
 
 class UserModel(Base, IDMixin, TimeStampMixin):
+    """Учётная запись с уникальным email и хешем пароля в PostgreSQL."""
+
     __tablename__ = "users"
 
     email: Mapped[str] = mapped_column(

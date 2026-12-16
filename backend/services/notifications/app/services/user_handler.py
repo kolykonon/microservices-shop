@@ -1,5 +1,8 @@
+import logging
+
 from libs.events import UserRegistered
-from services.notifications.app.domain.handlers import logger
+
+logger = logging.getLogger(__name__)
 
 
 async def on_user_registered(event: UserRegistered) -> None:

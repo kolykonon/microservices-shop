@@ -19,23 +19,51 @@ from libs.events import UserRegistered
 
 
 class UserService:
+    """Управляет регистрацией, поиском, обновлением и удалением пользователей."""
+
     def __init__(
         self,
         repo: UserRepoDep,
         outbox: OutboxRepo,
         token_store: RefreshTokenStore,
     ):
+        """Создать сервис управления пользователями с его зависимостями.
+
+        Args:
+            repo: Репозиторий учётных записей.
+            outbox: Репозиторий событий, использующий ту же сессию БД, что и `repo`.
+            token_store: Хранилище для отзыва refresh-токенов пользователя.
+        """
         self.repo = repo
         self.outbox = outbox
         self.token_store = token_store
 
     async def get_user_by_email(self, email: str) -> UserRead | None:
+        """Найти профиль пользователя по email.
+
+        Args:
+            email: Адрес электронной почты пользователя.
+
+        Returns:
+            Профиль пользователя или `None`, если учётная запись отсутствует.
+        """
         user = await self.repo.get_user_by_email(email)
         if not user:
             return None
         return UserRead.model_validate(user)
 
     async def create_user(self, data: UserCreate) -> UserRead:
+        """Зарегистрировать пользователя и записать событие регистрации в outbox.
+
+        Args:
+            data: Email и пароль для новой учётной записи.
+
+        Returns:
+            Профиль пользователя после сохранения учётной записи и события.
+
+        Raises:
+            AlreadyExistsError: Указанный email уже занят.
+        """
         existed_user = await self.get_user_by_email(data.email)
 
         if existed_user:
@@ -58,6 +86,19 @@ class UserService:
         return UserRead.model_validate(new_user)
 
     async def update_user(self, user_id: int, data: UserUpdate) -> UserRead:
+        """Обновить данные пользователя и отозвать refresh-токены при смене пароля.
+
+        Args:
+            user_id: Идентификатор пользователя.
+            data: Поля для обновления. Переданный пароль заменяется хешем в `data`.
+
+        Returns:
+            Профиль пользователя после сохранения изменений.
+
+        Raises:
+            NotFoundError: Учётная запись пользователя отсутствует.
+            IntegrityError: При сохранении нарушено ограничение целостности БД.
+        """
         existed = await self.repo.get_user_by_id(user_id)
         if not existed:
             raise NotFoundError(f"User with id={user_id} not found")
@@ -71,6 +112,14 @@ class UserService:
         return UserRead.model_validate(existed)
 
     async def delete_user(self, user_id: int) -> None:
+        """Удалить учётную запись и отозвать её refresh-токены.
+
+        Args:
+            user_id: Идентификатор удаляемого пользователя.
+
+        Raises:
+            NotFoundError: Учётная запись пользователя отсутствует.
+        """
         existed = await self.repo.get_user_by_id(user_id)
         if not existed:
             raise NotFoundError(f"User with id={user_id} not found")
@@ -83,6 +132,16 @@ def get_user_service(
     outbox: OutboxRepoDep,
     token_store: TokenStoreDep,
 ) -> UserService:
+    """Создать сервис управления пользователями для текущего запроса.
+
+    Args:
+        repo: Репозиторий учётных записей.
+        outbox: Репозиторий событий регистрации.
+        token_store: Хранилище refresh-токенов.
+
+    Returns:
+        Сервис пользователей с переданными зависимостями.
+    """
     return UserService(repo, outbox, token_store)
 
 

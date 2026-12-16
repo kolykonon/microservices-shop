@@ -1,8 +1,8 @@
 from fastapi import APIRouter, status
 
 from app.api.deps import CurrentUser
-from app.domain.cart_service import CartServiceDep
-from app.domain.schemas.cart import CartItemAdd, CartItemUpdate, CartRead
+from app.schemas.cart import CartItemAdd, CartItemUpdate, CartRead
+from app.services.cart_service import CartServiceDep
 
 router = APIRouter(prefix="/cart", tags=["cart"])
 

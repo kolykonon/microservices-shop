@@ -12,7 +12,13 @@ class BaseService[
     UpdateT: BaseModel,
     ReadT: BaseModel,
 ]:
-    read_schema = type[ReadT]
+    """Выполнять CRUD-операции через репозиторий и возвращать схемы чтения.
+
+    Attributes:
+        read_schema: Класс схемы чтения, заданный в конкретном сервисе.
+    """
+
+    read_schema: type[ReadT]
 
     def __init__(self, repo: BaseRepo[ModelT]):
         self.repo = repo

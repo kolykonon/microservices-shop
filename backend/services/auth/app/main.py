@@ -13,6 +13,14 @@ from libs.rabbit import Rabbit
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Управлять фоновым издателем событий и клиентами RabbitMQ и Redis.
+
+    Args:
+        app: Приложение, в состоянии которого хранится клиент RabbitMQ.
+
+    Yields:
+        Управление FastAPI после подключения к RabbitMQ и запуска издателя.
+    """
     app.state.rabbit = await Rabbit.connect(settings.rabbit_url)
     relay = asyncio.create_task(run_outbox_relay(app.state.rabbit))
     yield
@@ -31,4 +39,9 @@ register_exception_handlers(app)
 
 @app.get("/health")
 def health():
+    """Ответить на запрос проверки доступности приложения.
+
+    Returns:
+        Словарь со значением `ok` в поле `status`.
+    """
     return {"status": "ok"}
