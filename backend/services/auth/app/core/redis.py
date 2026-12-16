@@ -4,7 +4,7 @@ from typing import Annotated
 from fastapi import Depends
 from redis.asyncio import Redis
 
-from app.infra.config import settings
+from app.core.config import settings
 
 redis_client = Redis.from_url(settings.redis_url, decode_responses=True)
 

@@ -3,18 +3,18 @@ from typing import Annotated
 from fastapi import Depends
 from jwt import InvalidTokenError
 
-from app.domain.exceptions import (
+from app.core.config import settings
+from app.repositories.user_repo import UserRepoDep
+from app.schemas.token import RefreshTokenRequest, TokenInfo
+from app.schemas.user import UserRead
+from app.services.exceptions import (
     InvalidCredentialsError,
     InvalidRefreshTokenError,
     NotFoundError,
 )
-from app.domain.schemas.token import RefreshTokenRequest, TokenInfo
-from app.domain.schemas.user import UserRead
-from app.domain.services.token_store import TokenStoreDep
-from app.domain.utils.jwt_token import decode_token, encode_token
-from app.domain.utils.security import dummy_hash, verify_password
-from app.infra.config import settings
-from app.infra.user_repo import UserRepoDep
+from app.services.token_store import TokenStoreDep
+from app.utils.jwt_token import decode_token, encode_token
+from app.utils.security import dummy_hash, verify_password
 from libs.schemas.payload import PayloadInfo
 
 

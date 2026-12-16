@@ -1,8 +1,8 @@
 import asyncio
 import logging
 
-from app.infra.db import session_factory
-from app.infra.outbox_repo import OutboxRepo
+from app.core.db import session_factory
+from app.repositories.outbox_repo import OutboxRepo
 from libs.events import Event, UserRegistered
 from libs.rabbit import Rabbit
 

@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
-from app.domain.exceptions import (
+from app.services.exceptions import (
     AlreadyExistsError,
     DomainError,
     InvalidCredentialsError,

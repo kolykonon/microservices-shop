@@ -5,9 +5,9 @@ from fastapi import FastAPI
 
 from app.api.exception_handlers import register_exception_handlers
 from app.api.v1 import router
-from app.infra.config import settings
-from app.infra.outbox_relay import run_outbox_relay
-from app.infra.redis import redis_client
+from app.core.config import settings
+from app.core.redis import redis_client
+from app.services.outbox_relay import run_outbox_relay
 from libs.rabbit import Rabbit
 
 

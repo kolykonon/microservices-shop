@@ -1,4 +1,4 @@
-from app.domain.utils.security import hash_password, verify_password
+from app.utils.security import hash_password, verify_password
 
 test_pwd = "TEST_PASSWORD"
 

@@ -4,9 +4,9 @@ from fastapi import Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.models.user import UserModel
-from app.domain.schemas.user import UserCreateDB, UserUpdateDB
-from app.infra.db import SessionDep
+from app.core.db import SessionDep
+from app.models.user import UserModel
+from app.schemas.user import UserCreateDB, UserUpdateDB
 
 
 class UserRepo:

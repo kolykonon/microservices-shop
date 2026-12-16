@@ -4,8 +4,8 @@ from typing import Any
 
 import jwt
 
-from app.domain.schemas.token import IssuedToken
-from app.infra.config import settings
+from app.core.config import settings
+from app.schemas.token import IssuedToken
 
 JWT_PUBLIC_KEY = settings.jwt_public_key_path.read_text()
 JWT_PRIVATE_KEY = settings.jwt_private_key_path.read_text()

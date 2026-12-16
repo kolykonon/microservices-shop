@@ -3,18 +3,18 @@ from typing import Annotated
 from fastapi import Depends
 from sqlalchemy.exc import IntegrityError
 
-from app.domain.exceptions import AlreadyExistsError, NotFoundError
-from app.domain.schemas.user import (
+from app.repositories.outbox_repo import OutboxRepo, OutboxRepoDep
+from app.repositories.user_repo import UserRepoDep
+from app.schemas.user import (
     UserCreate,
     UserCreateDB,
     UserRead,
     UserUpdate,
     UserUpdateDB,
 )
-from app.domain.services.token_store import RefreshTokenStore, TokenStoreDep
-from app.domain.utils.security import hash_password
-from app.infra.outbox_repo import OutboxRepo, OutboxRepoDep
-from app.infra.user_repo import UserRepoDep
+from app.services.exceptions import AlreadyExistsError, NotFoundError
+from app.services.token_store import RefreshTokenStore, TokenStoreDep
+from app.utils.security import hash_password
 from libs.events import UserRegistered
 
 

@@ -6,8 +6,8 @@ from fastapi import Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.models.outbox_message import OutboxMessage
-from app.infra.db import SessionDep
+from app.core.db import SessionDep
+from app.models.outbox_message import OutboxMessage
 from libs.events import Event
 
 

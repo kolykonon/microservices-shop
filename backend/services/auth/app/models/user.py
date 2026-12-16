@@ -1,7 +1,7 @@
 from sqlalchemy import String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.infra.db import Base
+from app.core.db import Base
 from libs.mixins import IDMixin, TimeStampMixin
 
 

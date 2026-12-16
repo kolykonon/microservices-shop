@@ -3,7 +3,7 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from app.infra.redis import RedisDep
+from app.core.redis import RedisDep
 
 
 class RefreshTokenStore:
