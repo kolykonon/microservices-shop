@@ -4,11 +4,12 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import DeclarativeBase
 
-from app.infra.config import settings
+from app.core.config import settings
 from libs.db import make_dependency
 
 
-class Base(DeclarativeBase): ...
+class Base(DeclarativeBase):
+    """Базовый класс моделей SQLAlchemy каталога."""
 
 
 get_session = make_dependency(settings.postgres_url)

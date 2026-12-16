@@ -4,14 +4,16 @@ from typing import TYPE_CHECKING
 from sqlalchemy import ForeignKey, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.infra.db import Base
+from app.core.db import Base
 from libs.mixins import IDMixin, TimeStampMixin
 
 if TYPE_CHECKING:
-    from app.domain.models.category import Category
+    from app.models.category import Category
 
 
 class Product(Base, IDMixin, TimeStampMixin):
+    """Товар каталога с уникальным названием, ценой и ссылкой на категорию."""
+
     __tablename__ = "products"
 
     name: Mapped[str] = mapped_column(

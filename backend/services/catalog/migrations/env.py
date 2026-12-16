@@ -6,10 +6,9 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from app.domain.models.category import Category
-from app.domain.models.product import Product
-from app.infra.config import settings
-from app.infra.db import Base
+from app import models  # pyright: ignore[reportUnusedImport]
+from app.core.config import settings
+from app.core.db import Base
 
 config = context.config
 
@@ -23,6 +22,7 @@ config.set_main_option("sqlalchemy.url", settings.postgres_url)
 
 
 def run_migrations_offline() -> None:
+    """Сгенерировать SQL для миграций без подключения к PostgreSQL."""
     url = config.get_main_option("sqlalchemy.url")
     context.configure(
         url=url,
@@ -36,6 +36,11 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
+    """Выполнить миграции Alembic в транзакции.
+
+    Args:
+        connection: Открытое соединение для выполнения миграций.
+    """
     context.configure(connection=connection, target_metadata=target_metadata)
 
     with context.begin_transaction():
@@ -43,6 +48,7 @@ def do_run_migrations(connection: Connection) -> None:
 
 
 async def run_async_migrations() -> None:
+    """Открыть асинхронное подключение к PostgreSQL и выполнить миграции."""
     connectable = async_engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
@@ -56,6 +62,7 @@ async def run_async_migrations() -> None:
 
 
 def run_migrations_online() -> None:
+    """Запустить миграции с подключением к PostgreSQL через цикл asyncio."""
     asyncio.run(run_async_migrations())
 
 
