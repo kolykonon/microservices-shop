@@ -2,12 +2,12 @@ from fastapi import APIRouter, Form, status
 from fastapi.security import OAuth2PasswordBearer
 
 from app.api.deps import CurrentUserDep
-from app.domain.schemas.token import RefreshTokenRequest, TokenInfo
-from app.domain.schemas.user import UserCreate, UserRead
-from app.domain.services.auth_service import (
+from app.schemas.token import RefreshTokenRequest, TokenInfo
+from app.schemas.user import UserCreate, UserRead
+from app.services.auth_service import (
     AuthServiceDep,
 )
-from app.domain.services.user_service import (
+from app.services.user_service import (
     UserServiceDep,
 )
 
