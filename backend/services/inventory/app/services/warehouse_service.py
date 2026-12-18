@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.models.warehouse import Warehouse
 from app.repositories.warehouse_repo import WarehouseRepo
+from app.schemas.warehouse import WarehouseCreate, WarehouseUpdate
 from app.services.errors import (
     WarehouseAddressAlreadyExists,
     WarehouseHasDependencies,
@@ -27,27 +28,11 @@ class WarehouseService:
         """
         self.repo = repo
 
-    async def create_warehouse(
-        self,
-        *,
-        name: str,
-        country: str,
-        region: str,
-        city: str,
-        street: str,
-        building: str,
-        postal_code: str,
-    ) -> Warehouse:
+    async def create_warehouse(self, data: WarehouseCreate) -> Warehouse:
         """Создать активный склад.
 
         Args:
-            name: Название склада.
-            country: Страна.
-            region: Регион.
-            city: Город.
-            street: Улица.
-            building: Номер здания.
-            postal_code: Почтовый индекс.
+            data: Название и адрес нового склада.
 
         Returns:
             Сохранённый склад с присвоенным идентификатором.
@@ -57,15 +42,7 @@ class WarehouseService:
             WarehouseAddressAlreadyExists: По этому адресу уже есть склад.
         """
         async with self._transaction():
-            return await self.repo.create_warehouse(
-                name=name,
-                country=country,
-                region=region,
-                city=city,
-                street=street,
-                building=building,
-                postal_code=postal_code,
-            )
+            return await self.repo.create_warehouse(**data.model_dump())
 
     async def get_warehouse(self, warehouse_id: UUID) -> Warehouse:
         """Получить склад по идентификатору.
@@ -98,48 +75,25 @@ class WarehouseService:
         return await self.repo.list_warehouses(active_only=active_only)
 
     async def update_warehouse(
-        self,
-        warehouse_id: UUID,
-        *,
-        name: str | None = None,
-        country: str | None = None,
-        region: str | None = None,
-        city: str | None = None,
-        street: str | None = None,
-        building: str | None = None,
-        postal_code: str | None = None,
+        self, warehouse_id: UUID, data: WarehouseUpdate
     ) -> Warehouse:
         """Частично обновить название или адрес склада.
 
         Args:
             warehouse_id: UUID склада.
-            name: Новое название склада.
-            country: Новая страна.
-            region: Новый регион.
-            city: Новый город.
-            street: Новая улица.
-            building: Новый номер здания.
-            postal_code: Новый почтовый индекс.
+            data: Новые значения полей склада.
 
         Returns:
             Склад с сохранёнными изменениями.
 
         Raises:
-            WarehouseUpdateEmpty: Все поля для обновления пропущены.
+            WarehouseUpdateEmpty: Все поля пропущены или имеют значение `None`.
             WarehouseNotFound: Склад с таким идентификатором отсутствует.
             WarehouseNameAlreadyExists: Новое название склада уже занято.
             WarehouseAddressAlreadyExists: По новому адресу уже есть склад.
         """
-        fields = {
-            "name": name,
-            "country": country,
-            "region": region,
-            "city": city,
-            "street": street,
-            "building": building,
-            "postal_code": postal_code,
-        }
-        if all(value is None for value in fields.values()):
+        fields = data.model_dump(exclude_unset=True, exclude_none=True)
+        if not fields:
             raise WarehouseUpdateEmpty(
                 "Укажите хотя бы одно поле для обновления склада"
             )
