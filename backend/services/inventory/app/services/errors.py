@@ -1,23 +1,31 @@
 class WarehouseDomainException(Exception):
-    """Basic exception for warehouse domain errors."""
+    """Базовая доменная ошибка при работе со складами."""
 
     def __init__(self, message: str) -> None:
+        """Создать исключение с описанием доменной ошибки.
+
+        Args:
+            message: Сообщение о причине ошибки.
+        """
         self.message = message
         super().__init__(message)
 
 
 class WarehouseNameAlreadyExists(WarehouseDomainException):
-    """Exception that throws when warehouse with such name already exists."""
-
-    pass
+    """Название уже используется другим складом."""
 
 
-class WarehouseAdressAlreadyExists(WarehouseDomainException):
-    """Exception that throws when warehouse with such adress already exists."""
-
-    pass
+class WarehouseAddressAlreadyExists(WarehouseDomainException):
+    """По указанному адресу уже существует склад."""
 
 
-class SQLAlchemyExceptionMapping:
-    WAREHOUSE_NAME_UNIQUE_CONSTRAINT = "uq_warehouses_name"
-    WAREHOUSE_ADRESS_CONSTRAINT = "uq_warehouses_adress"
+class WarehouseNotFound(WarehouseDomainException):
+    """Склад с указанным идентификатором отсутствует."""
+
+
+class WarehouseUpdateEmpty(WarehouseDomainException):
+    """Для обновления склада требуется хотя бы одно поле."""
+
+
+class WarehouseHasDependencies(WarehouseDomainException):
+    """Удалению склада препятствуют связанные складские записи."""
