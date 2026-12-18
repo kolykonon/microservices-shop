@@ -1,0 +1,944 @@
+asyncapi: '3.0.0'
+info:
+  title: Inventory Messaging API
+  version: '0.1.0'
+  description: |
+    Проектный контракт складского сервиса для RabbitMQ.
+    Order Service является оркестратором Saga оформления заказа. Он отправляет
+    команды создания, подтверждения и отмены резерва. Inventory выполняет
+    складские операции и сообщает их результаты. Оплата и компенсация оплаты
+    находятся в ответственности Order и Payment.
+
+    Команды Saga передаются через RabbitMQ. HTTP-контракты описаны отдельно
+    в openapi.json. Результаты команд Saga публикуются в RabbitMQ, а результаты
+    альтернативных HTTP-операций возвращаются в HTTP-ответах. События изменения
+    остатков и истечения срока резерва публикуются при обоих способах взаимодействия.
+    Подтверждение резерва означает фактическую отгрузку.
+    До истечения expires_at резерв должен быть подтверждён или отменён.
+    Продление срока резерва после оплаты и до отгрузки требует отдельного решения.
+
+    Общие правила доставки и обработки:
+    - Формат тела сообщения — JSON, кодировка UTF-8. Версия формата входит в routing key.
+      Несовместимые изменения требуют новой версии routing key. Добавление необязательных
+      полей допустимо в пределах версии, получатели игнорируют неизвестные поля.
+    - AMQP message_id равен event_id, AMQP type равен routing key.
+    - event_id создаётся отправителем один раз и сохраняется при повторных публикациях.
+    - correlation_id идентифицирует экземпляр Saga и сохраняется на протяжении её выполнения.
+      Для каждого order_id Order использует один correlation_id.
+      causation_id в результате команды равен event_id этой команды.
+    - Order связывает результаты с ожидаемой командой по correlation_id и causation_id,
+      учитывая order_id и текущий этап Saga. Для повторной отправки той же команды
+      используется исходный event_id. Результаты поступают асинхронно.
+    - Входящие сообщения допускают повторную доставку и изменение порядка доставки.
+      Обработанный event_id не должен повторно применять операцию. Один order_id
+      соответствует одному резерву. Повторное использование event_id с другим телом запрещено.
+    - Изменения остатков, история, результат операции, processed_events и outbox_events
+      сохраняются в общей транзакции. ACK отправляется после её фиксации.
+    - Окончательный бизнес-отказ публикуется как результат команды и подтверждается ACK.
+      При временной технической ошибке транзакция откатывается, сообщение повторяется.
+      После трёх повторных попыток с интервалом 5 секунд сообщение направляется в DLQ.
+      Невалидное сообщение не выполняет бизнес-операцию и после обработки ошибки
+      попадает в DLQ. Техническая ошибка не является отказом в резервировании.
+    - Исходящие сообщения публикуются через Transactional Outbox с publisher confirms
+      и постоянным event_id. Получатели обрабатывают их идемпотентно.
+    - Очереди потребителей должны быть объявлены и привязаны к exchange до публикации
+      предназначенных им сообщений. Для обязательных получателей Saga отсутствие маршрута
+      считается ошибкой публикации, а событие остаётся в outbox до успешной маршрутизации.
+    - Для успешной команды, её окончательного отказа и повторной обработки применяется
+      сохранённый результат. Повтор команды с тем же event_id не создаёт новое событие.
+      При повторной публикации результата сохраняется его исходный event_id.
+    - Расширение x-queue задаёт имя очереди Inventory. Каждая входящая очередь
+      durable, с привязкой к указанному routing key в shop.events. Для неё предусмотрены
+      отдельные очереди <имя>.retry и <имя>.dlq. Настройки очередей получателей исходящих
+      событий определяются контрактами соответствующих сервисов.
+
+defaultContentType: application/json
+
+servers:
+  rabbitmq:
+    host: rabbitmq:5672
+    pathname: /
+    protocol: amqp
+    protocolVersion: '0.9.1'
+    description: RabbitMQ во внутренней сети Docker Compose.
+    security:
+      - $ref: '#/components/securitySchemes/rabbitCredentials'
+
+channels:
+  skuCreated:
+    address: catalog.sku.created.v1
+    description: Catalog сообщает о создании SKU.
+    servers:
+      - $ref: '#/servers/rabbitmq'
+    bindings: &topicBinding
+      amqp:
+        is: routingKey
+        exchange:
+          name: shop.events
+          type: topic
+          durable: true
+          autoDelete: false
+          vhost: /
+        bindingVersion: '0.3.0'
+    x-queue: inventory.catalog.sku.created.v1
+    messages:
+      SkuCreated:
+        $ref: '#/components/messages/SkuCreated'
+
+  createReservation:
+    address: inventory.reservation.create.v1
+    description: Команда Order на создание резерва.
+    servers: &rabbitServer
+      - $ref: '#/servers/rabbitmq'
+    bindings: *topicBinding
+    x-queue: inventory.reservation.create.v1
+    messages:
+      CreateReservation:
+        $ref: '#/components/messages/CreateReservation'
+
+  confirmReservation:
+    address: inventory.reservation.confirm.v1
+    description: Команда Order на подтверждение фактической отгрузки.
+    servers: *rabbitServer
+    bindings: *topicBinding
+    x-queue: inventory.reservation.confirm.v1
+    messages:
+      ConfirmReservation:
+        $ref: '#/components/messages/ConfirmReservation'
+
+  cancelReservation:
+    address: inventory.reservation.cancel.v1
+    description: Компенсирующая команда Order на освобождение резерва.
+    servers: *rabbitServer
+    bindings: *topicBinding
+    x-queue: inventory.reservation.cancel.v1
+    messages:
+      CancelReservation:
+        $ref: '#/components/messages/CancelReservation'
+
+  reservationCreated:
+    address: inventory.reservation.created.v1
+    servers: *rabbitServer
+    bindings: *topicBinding
+    messages:
+      ReservationCreated:
+        $ref: '#/components/messages/ReservationCreated'
+
+  reservationRejected:
+    address: inventory.reservation.rejected.v1
+    servers: *rabbitServer
+    bindings: *topicBinding
+    messages:
+      ReservationRejected:
+        $ref: '#/components/messages/ReservationRejected'
+
+  reservationConfirmed:
+    address: inventory.reservation.confirmed.v1
+    servers: *rabbitServer
+    bindings: *topicBinding
+    messages:
+      ReservationConfirmed:
+        $ref: '#/components/messages/ReservationConfirmed'
+
+  confirmationRejected:
+    address: inventory.reservation.confirmation_rejected.v1
+    servers: *rabbitServer
+    bindings: *topicBinding
+    messages:
+      ReservationConfirmationRejected:
+        $ref: '#/components/messages/ReservationConfirmationRejected'
+
+  cancellationCompleted:
+    address: inventory.reservation.cancellation_completed.v1
+    servers: *rabbitServer
+    bindings: *topicBinding
+    messages:
+      ReservationCancellationCompleted:
+        $ref: '#/components/messages/ReservationCancellationCompleted'
+
+  cancellationRejected:
+    address: inventory.reservation.cancellation_rejected.v1
+    servers: *rabbitServer
+    bindings: *topicBinding
+    messages:
+      ReservationCancellationRejected:
+        $ref: '#/components/messages/ReservationCancellationRejected'
+
+  reservationExpired:
+    address: inventory.reservation.expired.v1
+    servers: *rabbitServer
+    bindings: *topicBinding
+    messages:
+      ReservationExpired:
+        $ref: '#/components/messages/ReservationExpired'
+
+  stockChanged:
+    address: inventory.stock.changed.v1
+    servers: *rabbitServer
+    bindings: *topicBinding
+    messages:
+      StockChanged:
+        $ref: '#/components/messages/StockChanged'
+
+  stockLow:
+    address: inventory.stock.low.v1
+    servers: *rabbitServer
+    bindings: *topicBinding
+    messages:
+      StockLow:
+        $ref: '#/components/messages/StockLow'
+
+operations:
+  receiveSkuCreated:
+    action: receive
+    title: Зарегистрировать новый SKU
+    description: |
+      Создать нулевые складские позиции для SKU на всех активных складах.
+      Существующие позиции и их остатки сохраняются. Повтор безопасен.
+      Правило регистрации ранее созданных SKU при создании нового склада
+      предстоит определить отдельно.
+    channel:
+      $ref: '#/channels/skuCreated'
+    bindings: &receiveBinding
+      amqp:
+        ack: true
+        deliveryMode: 2
+        bindingVersion: '0.3.0'
+
+  receiveCreateReservation:
+    action: receive
+    title: Создать атомарный резерв
+    description: |
+      Распределить все указанные количества по активным складам. При нехватке
+      хотя бы одного SKU отклонить весь заказ. Срок резерва определяет Inventory.
+      Если для заказа уже есть действующий pending-резерв с таким же составом, вернуть его
+      текущее распределение и исходный срок действия. Различающийся состав
+      или завершённый либо просроченный резерв приводят к отказу. Для order_id, по которому ранее
+      выполнена отмена, создавать резерв запрещено, даже если отмена пришла первой.
+      Сигнализировать Order одним из результатов reservation.created или reservation.rejected.
+    channel:
+      $ref: '#/channels/createReservation'
+    bindings: *receiveBinding
+
+  receiveConfirmReservation:
+    action: receive
+    title: Подтвердить отгрузку
+    description: |
+      Заблокировать резерв и проверить его статус, reservation_id, срок действия
+      и соответствие фактической отгрузки первоначальному распределению.
+      При частичном подтверждении списать фактически отгруженное количество,
+      освободить всю неотгруженную часть и перевести резерв в confirmed.
+      При отсутствии items подтвердить резерв целиком. Одно подтверждение
+      завершает резерв. Повтор того же event_id не списывает товары второй раз.
+      Сигнализировать Order результатом reservation.confirmed или confirmation_rejected.
+    channel:
+      $ref: '#/channels/confirmReservation'
+    bindings: *receiveBinding
+
+  receiveCancelReservation:
+    action: receive
+    title: Отменить резерв
+    description: |
+      Заблокировать операции по order_id, включая одновременное создание резерва.
+      Если резерв pending, освободить все его позиции, сохранив физический остаток.
+      Если срок pending-резерва истёк, завершить его как expired и освободить позиции.
+      При уже cancelled, expired или отсутствующем резерве отмена считается успешно
+      выполненной. При отсутствии резерва сохранить устойчивую отметку об отмене
+      заказа, чтобы запоздавшая команда создания не зарезервировала товары.
+      Для confirmed-резерва публикуется отказ, поскольку товар уже отгружен.
+      Сигнализировать Order результатом cancellation_completed или cancellation_rejected.
+    channel:
+      $ref: '#/channels/cancelReservation'
+    bindings: *receiveBinding
+
+  sendReservationCreated:
+    action: send
+    title: Сообщить об успешном резервировании
+    channel:
+      $ref: '#/channels/reservationCreated'
+    bindings: &sendBinding
+      amqp:
+        deliveryMode: 2
+        bindingVersion: '0.3.0'
+
+  sendReservationRejected:
+    action: send
+    title: Сообщить об отказе в резервировании
+    channel:
+      $ref: '#/channels/reservationRejected'
+    bindings: *sendBinding
+
+  sendReservationConfirmed:
+    action: send
+    title: Сообщить о подтверждённой отгрузке
+    channel:
+      $ref: '#/channels/reservationConfirmed'
+    bindings: *sendBinding
+
+  sendConfirmationRejected:
+    action: send
+    title: Сообщить об отказе в подтверждении отгрузки
+    channel:
+      $ref: '#/channels/confirmationRejected'
+    bindings: *sendBinding
+
+  sendCancellationCompleted:
+    action: send
+    title: Сообщить о выполненной компенсации
+    channel:
+      $ref: '#/channels/cancellationCompleted'
+    bindings: *sendBinding
+
+  sendCancellationRejected:
+    action: send
+    title: Сообщить о невозможности компенсации
+    channel:
+      $ref: '#/channels/cancellationRejected'
+    bindings: *sendBinding
+
+  sendReservationExpired:
+    action: send
+    title: Сообщить об истечении срока резерва
+    description: |
+      Опубликовать при переходе из pending в expired после освобождения остатков.
+      Order определяет дальнейшие действия Saga с учётом статуса оплаты.
+    channel:
+      $ref: '#/channels/reservationExpired'
+    bindings: *sendBinding
+
+  sendStockChanged:
+    action: send
+    title: Сообщить об изменении пригодных остатков
+    description: |
+      Публикуется одно событие на каждую изменённую пару (warehouse_id, sku_id)
+      за завершённую транзакцию после изменения физического или зарезервированного
+      количества. Публикуются итоговые значения, stock_version увеличивается
+      при каждой такой транзакции для данной складской позиции. Получатель
+      может игнорировать снимки с версией ниже или равной уже известной.
+    channel:
+      $ref: '#/channels/stockChanged'
+    bindings: *sendBinding
+
+  sendStockLow:
+    action: send
+    title: Сообщить о достижении порога низкого остатка
+    description: |
+      Публикуется, когда доступное количество перешло из значения выше порога
+      в значение меньше или равное порогу. Само правило задания порога
+      и его хранение предстоит определить отдельно.
+    channel:
+      $ref: '#/channels/stockLow'
+    bindings: *sendBinding
+
+components:
+  securitySchemes:
+    rabbitCredentials:
+      type: userPassword
+      description: Учётные данные сервиса для подключения к RabbitMQ.
+
+  correlationIds:
+    saga:
+      description: Идентификатор Saga оформления заказа в Order Service.
+      location: '$message.payload#/correlation_id'
+
+  messages:
+    SkuCreated:
+      name: SkuCreated
+      title: SKU создан
+      summary: В каталоге создан новый SKU с устойчивым числовым идентификатором.
+      payload:
+        $ref: '#/components/schemas/SkuCreated'
+      examples:
+        - payload:
+            event_id: '0b604de9-e55a-4a81-91ad-40a905805d60'
+            occurred_at: '2026-01-01T10:00:00Z'
+            sku_id: 42
+
+    CreateReservation:
+      name: CreateReservation
+      title: Создать резерв
+      correlationId: &sagaCorrelation
+        $ref: '#/components/correlationIds/saga'
+      payload:
+        $ref: '#/components/schemas/CreateReservation'
+      examples:
+        - payload:
+            event_id: 'a2019370-5ef6-4f90-b926-178f555838b0'
+            occurred_at: '2026-01-01T10:01:00Z'
+            correlation_id: '9fb05c88-aeda-4010-a6df-d36d89c71be6'
+            order_id: 152
+            items:
+              - sku_id: 42
+                quantity: 3
+              - sku_id: 51
+                quantity: 1
+
+    ConfirmReservation:
+      name: ConfirmReservation
+      title: Подтвердить фактическую отгрузку
+      correlationId: *sagaCorrelation
+      payload:
+        $ref: '#/components/schemas/ConfirmReservation'
+      examples:
+        - name: PartialShipment
+          payload:
+            event_id: '91e237f2-d85c-4ee3-92c7-6079ebc0140f'
+            occurred_at: '2026-01-01T10:05:00Z'
+            correlation_id: '9fb05c88-aeda-4010-a6df-d36d89c71be6'
+            order_id: 152
+            reservation_id: '890300a9-55c0-4b57-99ce-beff56c60110'
+            items:
+              - warehouse_id: '7219029c-9c2c-4ca7-afa2-d5d18c26d314'
+                sku_id: 42
+                quantity: 2
+        - name: FullShipment
+          payload:
+            event_id: '8d13d2cf-c283-42df-9004-25a4115f5551'
+            occurred_at: '2026-01-01T10:05:00Z'
+            correlation_id: '9fb05c88-aeda-4010-a6df-d36d89c71be6'
+            order_id: 152
+            reservation_id: '890300a9-55c0-4b57-99ce-beff56c60110'
+
+    CancelReservation:
+      name: CancelReservation
+      title: Освободить резерв
+      correlationId: *sagaCorrelation
+      payload:
+        $ref: '#/components/schemas/CancelReservation'
+      examples:
+        - payload:
+            event_id: 'b6f305ef-1273-4449-92f2-808a2e4e6d11'
+            occurred_at: '2026-01-01T10:04:00Z'
+            correlation_id: '9fb05c88-aeda-4010-a6df-d36d89c71be6'
+            order_id: 152
+
+    ReservationCreated:
+      name: ReservationCreated
+      title: Резерв создан
+      correlationId: *sagaCorrelation
+      payload:
+        $ref: '#/components/schemas/ReservationCreated'
+      examples:
+        - payload:
+            event_id: '1c2b212d-1948-49a0-b5f1-b9ad7742928f'
+            occurred_at: '2026-01-01T10:01:01Z'
+            correlation_id: '9fb05c88-aeda-4010-a6df-d36d89c71be6'
+            causation_id: 'a2019370-5ef6-4f90-b926-178f555838b0'
+            order_id: 152
+            reservation_id: '890300a9-55c0-4b57-99ce-beff56c60110'
+            status: pending
+            expires_at: '2026-01-01T10:16:00Z'
+            items:
+              - warehouse_id: '7219029c-9c2c-4ca7-afa2-d5d18c26d314'
+                sku_id: 42
+                quantity: 3
+              - warehouse_id: '7219029c-9c2c-4ca7-afa2-d5d18c26d314'
+                sku_id: 51
+                quantity: 1
+
+    ReservationRejected:
+      name: ReservationRejected
+      title: Резервирование отклонено
+      correlationId: *sagaCorrelation
+      payload:
+        $ref: '#/components/schemas/ReservationRejected'
+      examples:
+        - payload:
+            event_id: '60be6ebb-ca64-41cc-9a9c-fa2ed103d9ad'
+            occurred_at: '2026-01-01T10:01:01Z'
+            correlation_id: '9fb05c88-aeda-4010-a6df-d36d89c71be6'
+            causation_id: 'a2019370-5ef6-4f90-b926-178f555838b0'
+            order_id: 152
+            reason: insufficient_stock
+            unavailable_items:
+              - sku_id: 42
+                requested_quantity: 3
+                available_quantity: 2
+
+    ReservationConfirmed:
+      name: ReservationConfirmed
+      title: Резерв подтверждён
+      correlationId: *sagaCorrelation
+      payload:
+        $ref: '#/components/schemas/ReservationConfirmed'
+      examples:
+        - payload:
+            event_id: '1e491675-da3e-454d-9249-f78831ceb344'
+            occurred_at: '2026-01-01T10:05:01Z'
+            correlation_id: '9fb05c88-aeda-4010-a6df-d36d89c71be6'
+            causation_id: '91e237f2-d85c-4ee3-92c7-6079ebc0140f'
+            order_id: 152
+            reservation_id: '890300a9-55c0-4b57-99ce-beff56c60110'
+            status: confirmed
+            shipped_items:
+              - warehouse_id: '7219029c-9c2c-4ca7-afa2-d5d18c26d314'
+                sku_id: 42
+                quantity: 2
+            released_items:
+              - warehouse_id: '7219029c-9c2c-4ca7-afa2-d5d18c26d314'
+                sku_id: 42
+                quantity: 1
+              - warehouse_id: '7219029c-9c2c-4ca7-afa2-d5d18c26d314'
+                sku_id: 51
+                quantity: 1
+
+    ReservationConfirmationRejected:
+      name: ReservationConfirmationRejected
+      title: Подтверждение резерва отклонено
+      correlationId: *sagaCorrelation
+      payload:
+        $ref: '#/components/schemas/ReservationConfirmationRejected'
+      examples:
+        - payload:
+            event_id: '4bf9b773-57f6-4ca1-9225-38dbbf94ad01'
+            occurred_at: '2026-01-01T10:16:01Z'
+            correlation_id: '9fb05c88-aeda-4010-a6df-d36d89c71be6'
+            causation_id: '91e237f2-d85c-4ee3-92c7-6079ebc0140f'
+            order_id: 152
+            reservation_id: '890300a9-55c0-4b57-99ce-beff56c60110'
+            reason: reservation_expired
+
+    ReservationCancellationCompleted:
+      name: ReservationCancellationCompleted
+      title: Отмена резерва выполнена
+      description: |
+        Order может завершить компенсацию запасов. Событие подтверждает, что
+        для данного заказа отсутствует действующий резерв и запоздавшая команда
+        создания резерва не сможет снова зарезервировать товар.
+      correlationId: *sagaCorrelation
+      payload:
+        $ref: '#/components/schemas/ReservationCancellationCompleted'
+      examples:
+        - name: CancelledReservation
+          payload:
+            event_id: '5aaf229d-03c7-49b0-8886-0d2f3e8bdf66'
+            occurred_at: '2026-01-01T10:04:01Z'
+            correlation_id: '9fb05c88-aeda-4010-a6df-d36d89c71be6'
+            causation_id: 'b6f305ef-1273-4449-92f2-808a2e4e6d11'
+            order_id: 152
+            reservation_id: '890300a9-55c0-4b57-99ce-beff56c60110'
+            outcome: cancelled
+        - name: CancellationBeforeCreation
+          payload:
+            event_id: 'f4390d4c-42d7-4e15-9d65-ea932409e813'
+            occurred_at: '2026-01-01T10:04:01Z'
+            correlation_id: '9fb05c88-aeda-4010-a6df-d36d89c71be6'
+            causation_id: 'b6f305ef-1273-4449-92f2-808a2e4e6d11'
+            order_id: 152
+            outcome: not_found
+
+    ReservationCancellationRejected:
+      name: ReservationCancellationRejected
+      title: Отмена резерва отклонена
+      description: Резерв подтверждён. Компенсация резервирования через освобождение невозможна.
+      correlationId: *sagaCorrelation
+      payload:
+        $ref: '#/components/schemas/ReservationCancellationRejected'
+      examples:
+        - payload:
+            event_id: '2cafda3b-b72c-4ef2-a676-28f1d8d1b40d'
+            occurred_at: '2026-01-01T10:06:00Z'
+            correlation_id: '9fb05c88-aeda-4010-a6df-d36d89c71be6'
+            causation_id: 'b6f305ef-1273-4449-92f2-808a2e4e6d11'
+            order_id: 152
+            reservation_id: '890300a9-55c0-4b57-99ce-beff56c60110'
+            reason: reservation_confirmed
+
+    ReservationExpired:
+      name: ReservationExpired
+      title: Срок резерва истёк
+      description: Резерв перешёл в expired, все ранее зарезервированные количества освобождены.
+      correlationId: *sagaCorrelation
+      payload:
+        $ref: '#/components/schemas/ReservationExpired'
+      examples:
+        - payload:
+            event_id: 'af370e61-7503-45a1-88b6-9fcc6d3bc51e'
+            occurred_at: '2026-01-01T10:16:01Z'
+            correlation_id: '9fb05c88-aeda-4010-a6df-d36d89c71be6'
+            order_id: 152
+            reservation_id: '890300a9-55c0-4b57-99ce-beff56c60110'
+            status: expired
+            expires_at: '2026-01-01T10:16:00Z'
+
+    StockChanged:
+      name: StockChanged
+      title: Остаток изменён
+      payload:
+        $ref: '#/components/schemas/StockChanged'
+      examples:
+        - payload:
+            event_id: '4a4fdc08-7cfd-4f1b-a7ec-da1a30149de0'
+            occurred_at: '2026-01-01T10:01:01Z'
+            correlation_id: '9fb05c88-aeda-4010-a6df-d36d89c71be6'
+            causation_id: 'a2019370-5ef6-4f90-b926-178f555838b0'
+            warehouse_id: '7219029c-9c2c-4ca7-afa2-d5d18c26d314'
+            sku_id: 42
+            quantity: 10
+            reserved_quantity: 3
+            available_quantity: 7
+            stock_version: 12
+
+    StockLow:
+      name: StockLow
+      title: Достигнут низкий остаток
+      payload:
+        $ref: '#/components/schemas/StockLow'
+      examples:
+        - payload:
+            event_id: '621d1f6b-d967-4712-ace8-bef52e2d6419'
+            occurred_at: '2026-01-01T10:01:01Z'
+            warehouse_id: '7219029c-9c2c-4ca7-afa2-d5d18c26d314'
+            sku_id: 42
+            previous_available_quantity: 10
+            available_quantity: 7
+            threshold: 8
+            stock_version: 12
+
+  schemas:
+    Uuid:
+      type: string
+      format: uuid
+
+    OrderId:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 2147483647
+
+    SkuId:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 2147483647
+
+    Quantity:
+      type: integer
+      format: int32
+      minimum: 0
+      maximum: 2147483647
+
+    PositiveQuantity:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 2147483647
+
+    TotalQuantity:
+      type: integer
+      format: int64
+      minimum: 0
+      maximum: 9223372036854775807
+
+    StockVersion:
+      type: integer
+      format: int64
+      minimum: 1
+      maximum: 9223372036854775807
+      description: Монотонная версия остатка для пары warehouse_id и sku_id.
+
+    MessageMetadata:
+      type: object
+      required: [event_id, occurred_at]
+      properties:
+        event_id:
+          $ref: '#/components/schemas/Uuid'
+        occurred_at:
+          type: string
+          format: date-time
+          description: Время возникновения сообщения в UTC в формате RFC 3339.
+        correlation_id:
+          $ref: '#/components/schemas/Uuid'
+        causation_id:
+          $ref: '#/components/schemas/Uuid'
+
+    SagaCommandMetadata:
+      allOf:
+        - $ref: '#/components/schemas/MessageMetadata'
+        - type: object
+          required: [correlation_id, order_id]
+          properties:
+            order_id:
+              $ref: '#/components/schemas/OrderId'
+
+    SagaResultMetadata:
+      allOf:
+        - $ref: '#/components/schemas/SagaCommandMetadata'
+        - type: object
+          required: [causation_id]
+
+    SkuQuantity:
+      type: object
+      required: [sku_id, quantity]
+      properties:
+        sku_id:
+          $ref: '#/components/schemas/SkuId'
+        quantity:
+          $ref: '#/components/schemas/PositiveQuantity'
+
+    AllocatedQuantity:
+      type: object
+      required: [warehouse_id, sku_id, quantity]
+      properties:
+        warehouse_id:
+          $ref: '#/components/schemas/Uuid'
+        sku_id:
+          $ref: '#/components/schemas/SkuId'
+        quantity:
+          $ref: '#/components/schemas/PositiveQuantity'
+
+    AllocatedItems:
+      type: array
+      description: Каждая пара warehouse_id и sku_id встречается один раз.
+      items:
+        $ref: '#/components/schemas/AllocatedQuantity'
+      uniqueItems: true
+
+    UnavailableItem:
+      type: object
+      required: [sku_id, requested_quantity, available_quantity]
+      description: Доступное суммарное количество на активных складах меньше запрошенного.
+      properties:
+        sku_id:
+          $ref: '#/components/schemas/SkuId'
+        requested_quantity:
+          $ref: '#/components/schemas/PositiveQuantity'
+        available_quantity:
+          $ref: '#/components/schemas/TotalQuantity'
+
+    SkuCreated:
+      allOf:
+        - $ref: '#/components/schemas/MessageMetadata'
+        - type: object
+          required: [sku_id]
+          properties:
+            sku_id:
+              $ref: '#/components/schemas/SkuId'
+
+    CreateReservation:
+      allOf:
+        - $ref: '#/components/schemas/SagaCommandMetadata'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              minItems: 1
+              uniqueItems: true
+              description: Каждый sku_id встречается один раз. Количества положительные.
+              items:
+                $ref: '#/components/schemas/SkuQuantity'
+
+    ConfirmReservation:
+      allOf:
+        - $ref: '#/components/schemas/SagaCommandMetadata'
+        - type: object
+          required: [reservation_id]
+          properties:
+            reservation_id:
+              $ref: '#/components/schemas/Uuid'
+            items:
+              allOf:
+                - $ref: '#/components/schemas/AllocatedItems'
+                - minItems: 1
+              description: Фактически отгруженные позиции. Отсутствие поля означает полную отгрузку.
+
+    CancelReservation:
+      $ref: '#/components/schemas/SagaCommandMetadata'
+
+    ReservationCreated:
+      allOf:
+        - $ref: '#/components/schemas/SagaResultMetadata'
+        - type: object
+          required: [reservation_id, status, expires_at, items]
+          properties:
+            reservation_id:
+              $ref: '#/components/schemas/Uuid'
+            status:
+              type: string
+              const: pending
+            expires_at:
+              type: string
+              format: date-time
+            items:
+              allOf:
+                - $ref: '#/components/schemas/AllocatedItems'
+                - minItems: 1
+              description: Итоговое распределение всего запрошенного количества по активным складам.
+
+    ReservationRejected:
+      allOf:
+        - $ref: '#/components/schemas/SagaResultMetadata'
+        - type: object
+          required: [reason]
+          properties:
+            reason:
+              type: string
+              description: |
+                insufficient_stock — недостаточно товара хотя бы для одного SKU.
+                reservation_conflict — существующий резерв имеет другой состав.
+                reservation_closed — резерв уже confirmed, cancelled, expired или истёк его срок.
+                order_cancelled — по заказу сохранена отметка о ранее выполненной отмене.
+              enum: [insufficient_stock, reservation_conflict, reservation_closed, order_cancelled]
+            unavailable_items:
+              type: array
+              minItems: 1
+              uniqueItems: true
+              description: Каждый недоступный SKU с запрошенным и суммарным доступным количеством.
+              items:
+                $ref: '#/components/schemas/UnavailableItem'
+          oneOf:
+            - properties:
+                reason:
+                  const: insufficient_stock
+              required: [unavailable_items]
+            - properties:
+                reason:
+                  enum: [reservation_conflict, reservation_closed, order_cancelled]
+              not:
+                required: [unavailable_items]
+
+    ReservationConfirmed:
+      allOf:
+        - $ref: '#/components/schemas/SagaResultMetadata'
+        - type: object
+          required: [reservation_id, status, shipped_items, released_items]
+          properties:
+            reservation_id:
+              $ref: '#/components/schemas/Uuid'
+            status:
+              type: string
+              const: confirmed
+            shipped_items:
+              allOf:
+                - $ref: '#/components/schemas/AllocatedItems'
+                - minItems: 1
+              description: Фактически списанные при отгрузке количества.
+            released_items:
+              allOf:
+                - $ref: '#/components/schemas/AllocatedItems'
+              description: Освобождённые неотгруженные количества. При полной отгрузке массив пуст.
+
+    ReservationConfirmationRejected:
+      allOf:
+        - $ref: '#/components/schemas/SagaResultMetadata'
+        - type: object
+          required: [reservation_id, reason]
+          properties:
+            reservation_id:
+              $ref: '#/components/schemas/Uuid'
+            reason:
+              type: string
+              enum:
+                - reservation_not_found
+                - reservation_mismatch
+                - reservation_expired
+                - reservation_cancelled
+                - reservation_confirmed
+                - invalid_shipment_items
+              description: |
+                reservation_mismatch означает несоответствие reservation_id заказу.
+                invalid_shipment_items означает превышение зарезервированного количества
+                или наличие позиции вне распределения резерва.
+
+    ReservationCancellationCompleted:
+      allOf:
+        - $ref: '#/components/schemas/SagaResultMetadata'
+        - type: object
+          required: [outcome]
+          properties:
+            reservation_id:
+              $ref: '#/components/schemas/Uuid'
+            outcome:
+              type: string
+              description: |
+                cancelled — резерв отменён.
+                already_cancelled — резерв уже был отменён.
+                expired — резерв просрочен и освобождён.
+                not_found — резерв отсутствует, отметка отмены сохранена.
+              enum: [cancelled, already_cancelled, expired, not_found]
+          oneOf:
+            - properties:
+                outcome:
+                  const: not_found
+              not:
+                required: [reservation_id]
+            - properties:
+                outcome:
+                  enum: [cancelled, already_cancelled, expired]
+              required: [reservation_id]
+
+    ReservationCancellationRejected:
+      allOf:
+        - $ref: '#/components/schemas/SagaResultMetadata'
+        - type: object
+          required: [reservation_id, reason]
+          properties:
+            reservation_id:
+              $ref: '#/components/schemas/Uuid'
+            reason:
+              type: string
+              const: reservation_confirmed
+
+    ReservationExpired:
+      allOf:
+        - $ref: '#/components/schemas/MessageMetadata'
+        - type: object
+          required: [order_id, reservation_id, status, expires_at]
+          properties:
+            order_id:
+              $ref: '#/components/schemas/OrderId'
+            reservation_id:
+              $ref: '#/components/schemas/Uuid'
+            status:
+              type: string
+              const: expired
+            expires_at:
+              type: string
+              format: date-time
+          description: Для резерва, созданного командой Saga, correlation_id обязателен и берётся из резерва.
+
+    StockChanged:
+      allOf:
+        - $ref: '#/components/schemas/MessageMetadata'
+        - type: object
+          required: [warehouse_id, sku_id, quantity, reserved_quantity, available_quantity, stock_version]
+          description: |
+            Снимок остатка после завершённой операции. reserved_quantity не превышает
+            quantity, available_quantity равен quantity минус reserved_quantity.
+            При наличии связи с Saga передаётся correlation_id и, для входящей команды, causation_id.
+          properties:
+            warehouse_id:
+              $ref: '#/components/schemas/Uuid'
+            sku_id:
+              $ref: '#/components/schemas/SkuId'
+            quantity:
+              $ref: '#/components/schemas/Quantity'
+            reserved_quantity:
+              $ref: '#/components/schemas/Quantity'
+            available_quantity:
+              $ref: '#/components/schemas/Quantity'
+            stock_version:
+              $ref: '#/components/schemas/StockVersion'
+
+    StockLow:
+      allOf:
+        - $ref: '#/components/schemas/MessageMetadata'
+        - type: object
+          required: [warehouse_id, sku_id, previous_available_quantity, available_quantity, threshold, stock_version]
+          description: |
+            previous_available_quantity больше threshold, available_quantity не больше threshold.
+            stock_version совпадает с версией в StockChanged для той же операции и позиции.
+          properties:
+            warehouse_id:
+              $ref: '#/components/schemas/Uuid'
+            sku_id:
+              $ref: '#/components/schemas/SkuId'
+            previous_available_quantity:
+              $ref: '#/components/schemas/Quantity'
+            available_quantity:
+              $ref: '#/components/schemas/Quantity'
+            threshold:
+              $ref: '#/components/schemas/Quantity'
+            stock_version:
+              $ref: '#/components/schemas/StockVersion'

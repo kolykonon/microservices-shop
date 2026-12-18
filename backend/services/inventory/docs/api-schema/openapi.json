@@ -1,0 +1,1813 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Inventory API",
+    "version": "0.1.0",
+    "description": "Проектный HTTP-контракт складского сервиса. Операции описаны по функциональным требованиям, бизнес-правилам и диаграммам последовательностей."
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Состояние сервиса"
+    },
+    {
+      "name": "Склады"
+    },
+    {
+      "name": "Остатки"
+    },
+    {
+      "name": "Резервы"
+    },
+    {
+      "name": "История операций"
+    },
+    {
+      "name": "Возвраты и брак"
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": ["Состояние сервиса"],
+        "summary": "Проверить состояние приложения",
+        "description": "Возвращает признак доступности HTTP-приложения.",
+        "operationId": "getHealth",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Приложение доступно.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["status"],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "ok"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/warehouses": {
+      "get": {
+        "tags": ["Склады"],
+        "summary": "Получить список складов",
+        "description": "Доступно авторизованным пользователям. Для карты передайте active_only=true и используйте адреса из ответа. Порядок выдачи по id.",
+        "operationId": "listWarehouses",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ActiveOnly"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Список складов.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Warehouse"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      },
+      "post": {
+        "tags": ["Склады"],
+        "summary": "Создать склад",
+        "description": "Доступно администратору. Новый склад создаётся активным. Название и адрес уникальны.",
+        "operationId": "createWarehouse",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WarehouseCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Склад создан.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Warehouse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Название или адрес уже заняты. Этот код также возвращается при повторном использовании ключа идемпотентности с другим запросом.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/api/v1/warehouses/{warehouse_id}": {
+      "patch": {
+        "tags": ["Склады"],
+        "summary": "Изменить название или адрес склада",
+        "description": "Доступно администратору. Передайте хотя бы одно изменяемое поле.",
+        "operationId": "updateWarehouse",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WarehouseId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WarehouseUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Склад обновлён.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Warehouse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Склад не найден.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Название или адрес уже заняты. Этот код также возвращается при повторном использовании ключа идемпотентности с другим запросом.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Склады"],
+        "summary": "Удалить склад",
+        "description": "Доступно администратору. Удаление разрешено для нового склада без зависимых складских данных.",
+        "operationId": "deleteWarehouse",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WarehouseId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Склад удалён."
+          },
+          "404": {
+            "description": "Склад не найден.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Есть зависимые складские данные. Этот код также возвращается при повторном использовании ключа идемпотентности с другим запросом.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/api/v1/warehouses/{warehouse_id}/deactivate": {
+      "post": {
+        "tags": ["Склады"],
+        "summary": "Деактивировать склад",
+        "description": "Доступно администратору. Все остатки, включая брак, должны быть нулевыми. Склад и его история сохраняются.",
+        "operationId": "deactivateWarehouse",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WarehouseId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Склад деактивирован.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Warehouse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Склад не найден.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Есть ненулевые остатки. Этот код также возвращается при повторном использовании ключа идемпотентности с другим запросом.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/api/v1/warehouses/{warehouse_id}/stock-items": {
+      "get": {
+        "tags": ["Остатки"],
+        "summary": "Получить остатки по складу",
+        "description": "Доступно сотруднику склада. Порядок выдачи по sku_id. При отсутствии совпадений возвращается пустой массив.",
+        "operationId": "listStockItems",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WarehouseId"
+          },
+          {
+            "$ref": "#/components/parameters/SkuFilter"
+          },
+          {
+            "$ref": "#/components/parameters/AvailableOnly"
+          },
+          {
+            "$ref": "#/components/parameters/Offset"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Страница остатков.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StockItem"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Склад не найден.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      },
+      "post": {
+        "tags": ["Остатки"],
+        "summary": "Зарегистрировать SKU на складе",
+        "description": "Доступно сотруднику склада. SKU должен существовать в каталоге, склад должен быть активен. Начальные остатки равны нулю.",
+        "operationId": "registerStockItem",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WarehouseId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockItemRegistration"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Создана складская позиция.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockItem"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "SKU уже зарегистрирован на этом складе.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockItem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Склад или SKU не найдены.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Склад неактивен. Этот код также возвращается при повторном использовании ключа идемпотентности с другим запросом.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/api/v1/warehouses/{warehouse_id}/stock-items/{sku_id}": {
+      "get": {
+        "tags": ["Остатки"],
+        "summary": "Получить остаток SKU на складе",
+        "description": "Доступно сотруднику склада. Возвращает физический, зарезервированный, доступный остатки и брак.",
+        "operationId": "getStockItem",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WarehouseId"
+          },
+          {
+            "$ref": "#/components/parameters/SkuId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Текущий остаток.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockItem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Склад или складская позиция не найдены.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/api/v1/availability/check": {
+      "post": {
+        "tags": ["Остатки"],
+        "summary": "Проверить доступность одного или нескольких SKU",
+        "description": "Доступно авторизованному пользователю и сервису заказов. Учитываются только активные склады. При оформлении резерва доступность проверяется повторно.",
+        "operationId": "checkAvailability",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AvailabilityCheck"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Результат проверки.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailabilityResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Склад не найден.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/api/v1/warehouses/{warehouse_id}/stock-items/{sku_id}/movements": {
+      "post": {
+        "tags": ["Остатки"],
+        "summary": "Оприходовать, списать или скорректировать остаток",
+        "description": "Доступно сотруднику склада. Списание и корректировка требуют причины. Новый физический остаток должен покрывать резерв. При корректировке без изменения количества возвращается текущий остаток.",
+        "operationId": "changeStockQuantity",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WarehouseId"
+          },
+          {
+            "$ref": "#/components/parameters/SkuId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Остаток после операции.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockItem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Склад или складская позиция не найдены.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Склад неактивен или новый остаток меньше резерва. Этот код также возвращается при повторном использовании ключа идемпотентности с другим запросом.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/api/v1/stock-transfers": {
+      "post": {
+        "tags": ["Остатки"],
+        "summary": "Переместить товар между складами",
+        "description": "Доступно сотруднику склада. Склады должны быть разными и активными. Перемещается доступное количество. При необходимости на складе-получателе создаётся складская позиция.",
+        "operationId": "transferStock",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockTransfer"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Остатки обоих складов после перемещения.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockTransferResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Склад или складская позиция источника не найдены.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Один из складов неактивен или доступного товара на складе-источнике недостаточно. Этот код также возвращается при повторном использовании ключа идемпотентности с другим запросом.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/api/v1/reservations": {
+      "post": {
+        "tags": ["Резервы"],
+        "summary": "Создать резерв под заказ",
+        "description": "Доступно сервису заказов. Все позиции заказа резервируются атомарно на активных складах. Повтор для того же order_id с совпадающими SKU и количествами возвращает текущий резерв. Точный повтор по Idempotency-Key возвращает исходный ответ.",
+        "operationId": "createReservation",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReservationCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Резерв создан в статусе pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reservation"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Для этого заказа уже есть резерв с тем же составом.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reservation"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Недостаточно доступного товара или для заказа уже есть резерв с другим составом. Этот код также возвращается при повторном использовании ключа идемпотентности с другим запросом.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/api/v1/reservations/{order_id}/confirm": {
+      "post": {
+        "tags": ["Резервы"],
+        "summary": "Подтвердить отгрузку",
+        "description": "Доступно сервису заказов. Резерв должен быть в статусе pending до истечения expires_at. Для частичной отгрузки передайте отгруженные позиции в пределах исходного распределения. Остаток резерва освобождается, резерв переходит в confirmed.",
+        "operationId": "confirmReservation",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrderId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReservationConfirmation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Резерв подтверждён.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reservation"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Резерв для заказа не найден.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Резерв завершён или просрочен, либо отгрузка выходит за пределы назначения резерва. Этот код также возвращается при повторном использовании ключа идемпотентности с другим запросом.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/api/v1/reservations/{order_id}/cancel": {
+      "post": {
+        "tags": ["Резервы"],
+        "summary": "Отменить резерв",
+        "description": "Доступно сервису заказов. Резерв в статусе pending освобождается, получает статус cancelled и сохраняет физический остаток. При отсутствии резерва или его завершении запрос выполняется без изменений.",
+        "operationId": "cancelReservation",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrderId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Отмена обработана."
+          },
+          "409": {
+            "$ref": "#/components/responses/IdempotencyConflict"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/api/v1/stock-movements": {
+      "get": {
+        "tags": ["История операций"],
+        "summary": "Получить историю складских операций",
+        "description": "Доступно сотруднику склада. Фильтры можно сочетать. При указании обеих дат начало периода должно предшествовать концу. Сортировка по created_at и id по убыванию.",
+        "operationId": "listStockMovements",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/WarehouseFilter"
+          },
+          {
+            "$ref": "#/components/parameters/SkuFilter"
+          },
+          {
+            "$ref": "#/components/parameters/MovementType"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedTo"
+          },
+          {
+            "$ref": "#/components/parameters/Offset"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Страница истории.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StockMovement"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/api/v1/returns": {
+      "post": {
+        "tags": ["Возвраты и брак"],
+        "summary": "Зарегистрировать возврат товара",
+        "description": "Доступно сотруднику склада. Пригодный товар увеличивает физический и доступный остатки. Непригодный товар увеличивает отдельный остаток брака.",
+        "operationId": "registerReturn",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockReturn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Остаток после возврата.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockItem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Склад или складская позиция не найдены.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Склад неактивен. Этот код также возвращается при повторном использовании ключа идемпотентности с другим запросом.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/api/v1/defect-operations": {
+      "post": {
+        "tags": ["Возвраты и брак"],
+        "summary": "Учесть повреждение или утилизацию",
+        "description": "Доступно сотруднику склада. Операция damage переводит доступный товар в брак. Операция disposal списывает ранее учтённый брак. Обе операции требуют причины.",
+        "operationId": "recordDefectOperation",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefectOperation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Остаток после операции с браком.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockItem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Склад или складская позиция не найдены.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Склад неактивен или товара для перевода в брак либо утилизации недостаточно. Этот код также возвращается при повторном использовании ключа идемпотентности с другим запросом.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "JWT пользователя или вызывающего сервиса. Допустимые роли и сервисы указаны в описаниях операций."
+      }
+    },
+    "parameters": {
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "description": "Ключ изменяющего запроса. Для того же вызывающего субъекта повтор с тем же методом, путём и данными возвращает сохранённые статус и тело. Повтор с изменёнными данными возвращает 409.",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "WarehouseId": {
+        "name": "warehouse_id",
+        "in": "path",
+        "description": "Идентификатор склада.",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        }
+      },
+      "SkuId": {
+        "name": "sku_id",
+        "in": "path",
+        "description": "Идентификатор SKU.",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/SkuId"
+        }
+      },
+      "OrderId": {
+        "name": "order_id",
+        "in": "path",
+        "description": "Идентификатор заказа.",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/OrderId"
+        }
+      },
+      "WarehouseFilter": {
+        "name": "warehouse_id",
+        "in": "query",
+        "description": "Фильтр по складу.",
+        "schema": {
+          "$ref": "#/components/schemas/Uuid"
+        }
+      },
+      "SkuFilter": {
+        "name": "sku_id",
+        "in": "query",
+        "description": "Фильтр по SKU.",
+        "schema": {
+          "$ref": "#/components/schemas/SkuId"
+        }
+      },
+      "ActiveOnly": {
+        "name": "active_only",
+        "in": "query",
+        "description": "Вернуть только активные склады. Используется, например, для карты.",
+        "schema": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "AvailableOnly": {
+        "name": "available_only",
+        "in": "query",
+        "description": "Вернуть только позиции с положительным доступным остатком.",
+        "schema": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "MovementType": {
+        "name": "type",
+        "in": "query",
+        "description": "Тип операции.",
+        "schema": {
+          "$ref": "#/components/schemas/MovementType"
+        }
+      },
+      "CreatedFrom": {
+        "name": "created_from",
+        "in": "query",
+        "description": "Начало периода включительно.",
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "CreatedTo": {
+        "name": "created_to",
+        "in": "query",
+        "description": "Конец периода исключительно.",
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "Offset": {
+        "name": "offset",
+        "in": "query",
+        "description": "Количество пропускаемых записей.",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "description": "Максимальное число возвращаемых записей.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 100
+        }
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "JWT отсутствует или недействителен.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string",
+              "const": "Bearer"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Недостаточно прав для операции.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "IdempotencyConflict": {
+        "description": "Ключ идемпотентности уже связан с другим запросом.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "ValidationError": {
+        "description": "Параметры, заголовки или тело запроса не прошли валидацию.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ValidationError"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Uuid": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "SkuId": {
+        "type": "integer",
+        "minimum": 1,
+        "format": "int32"
+      },
+      "OrderId": {
+        "type": "integer",
+        "minimum": 1,
+        "format": "int32"
+      },
+      "Quantity": {
+        "type": "integer",
+        "minimum": 0,
+        "format": "int32",
+        "maximum": 2147483647
+      },
+      "PositiveQuantity": {
+        "type": "integer",
+        "minimum": 1,
+        "format": "int32",
+        "maximum": 2147483647
+      },
+      "Reason": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S",
+        "description": "Причина операции с хотя бы одним непробельным символом."
+      },
+      "WarehouseCreate": {
+        "type": "object",
+        "required": ["name", "address"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "Почтовый адрес одной строкой. Клиент может использовать его для геокодирования."
+          }
+        },
+        "additionalProperties": false
+      },
+      "WarehouseUpdate": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "Почтовый адрес одной строкой. Клиент может использовать его для геокодирования."
+          }
+        },
+        "minProperties": 1,
+        "additionalProperties": false
+      },
+      "Warehouse": {
+        "type": "object",
+        "required": ["id", "name", "address", "is_active"],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "Почтовый адрес одной строкой. Клиент может использовать его для геокодирования."
+          },
+          "is_active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "StockItemRegistration": {
+        "type": "object",
+        "required": ["sku_id"],
+        "properties": {
+          "sku_id": {
+            "$ref": "#/components/schemas/SkuId"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StockItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "warehouse_id",
+          "sku_id",
+          "quantity",
+          "reserved_quantity",
+          "available_quantity",
+          "defective_quantity"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "warehouse_id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "sku_id": {
+            "$ref": "#/components/schemas/SkuId"
+          },
+          "quantity": {
+            "$ref": "#/components/schemas/Quantity",
+            "description": "Физический остаток пригодного товара, включая резерв."
+          },
+          "reserved_quantity": {
+            "$ref": "#/components/schemas/Quantity",
+            "description": "Зарезервированный остаток в пределах физического остатка."
+          },
+          "available_quantity": {
+            "$ref": "#/components/schemas/Quantity",
+            "description": "Количество к продаже, равное quantity за вычетом reserved_quantity."
+          },
+          "defective_quantity": {
+            "$ref": "#/components/schemas/Quantity",
+            "description": "Отдельный остаток брака."
+          }
+        }
+      },
+      "SkuQuantity": {
+        "type": "object",
+        "required": ["sku_id", "quantity"],
+        "properties": {
+          "sku_id": {
+            "$ref": "#/components/schemas/SkuId"
+          },
+          "quantity": {
+            "$ref": "#/components/schemas/PositiveQuantity"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AvailabilityCheck": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "warehouse_id": {
+            "$ref": "#/components/schemas/Uuid",
+            "description": "Если поле опущено, доступность суммируется по активным складам."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkuQuantity"
+            },
+            "minItems": 1,
+            "description": "Каждый sku_id указывается один раз. Для проверки одного SKU передайте одну позицию."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AvailabilityItem": {
+        "type": "object",
+        "required": [
+          "sku_id",
+          "requested_quantity",
+          "available_quantity",
+          "is_available"
+        ],
+        "properties": {
+          "sku_id": {
+            "$ref": "#/components/schemas/SkuId"
+          },
+          "requested_quantity": {
+            "$ref": "#/components/schemas/PositiveQuantity"
+          },
+          "available_quantity": {
+            "type": "integer",
+            "minimum": 0,
+            "format": "int64"
+          },
+          "is_available": {
+            "type": "boolean",
+            "description": "Доступное количество не меньше запрошенного."
+          }
+        }
+      },
+      "AvailabilityResult": {
+        "type": "object",
+        "required": ["all_available", "items"],
+        "properties": {
+          "all_available": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AvailabilityItem"
+            },
+            "minItems": 1,
+            "description": "Результаты в порядке входных позиций. Для SKU без подходящих позиций доступное количество равно нулю."
+          }
+        }
+      },
+      "StockChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["type", "quantity"],
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "receipt"
+              },
+              "quantity": {
+                "$ref": "#/components/schemas/PositiveQuantity"
+              },
+              "reason": {
+                "$ref": "#/components/schemas/Reason"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["type", "quantity", "reason"],
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "write_off"
+              },
+              "quantity": {
+                "$ref": "#/components/schemas/PositiveQuantity"
+              },
+              "reason": {
+                "$ref": "#/components/schemas/Reason"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["type", "counted_quantity", "reason"],
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "adjustment"
+              },
+              "counted_quantity": {
+                "$ref": "#/components/schemas/Quantity",
+                "description": "Фактически пересчитанный физический остаток пригодного товара, допускается ноль."
+              },
+              "reason": {
+                "$ref": "#/components/schemas/Reason"
+              }
+            },
+            "additionalProperties": false
+          }
+        ]
+      },
+      "StockTransfer": {
+        "type": "object",
+        "required": [
+          "source_warehouse_id",
+          "destination_warehouse_id",
+          "sku_id",
+          "quantity"
+        ],
+        "properties": {
+          "source_warehouse_id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "destination_warehouse_id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "sku_id": {
+            "$ref": "#/components/schemas/SkuId"
+          },
+          "quantity": {
+            "$ref": "#/components/schemas/PositiveQuantity"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StockTransferResult": {
+        "type": "object",
+        "required": ["source", "destination"],
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/StockItem"
+          },
+          "destination": {
+            "$ref": "#/components/schemas/StockItem"
+          }
+        }
+      },
+      "ReservationCreate": {
+        "type": "object",
+        "required": ["order_id", "items"],
+        "properties": {
+          "order_id": {
+            "$ref": "#/components/schemas/OrderId"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkuQuantity"
+            },
+            "minItems": 1,
+            "description": "Каждый sku_id указывается один раз."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AllocatedQuantity": {
+        "type": "object",
+        "required": ["warehouse_id", "sku_id", "quantity"],
+        "properties": {
+          "warehouse_id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "sku_id": {
+            "$ref": "#/components/schemas/SkuId"
+          },
+          "quantity": {
+            "$ref": "#/components/schemas/PositiveQuantity"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReservationConfirmation": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AllocatedQuantity"
+            },
+            "minItems": 1,
+            "description": "Фактически отгруженные количества по складу и SKU. Каждая пара указывается один раз. Пустой объект подтверждает резерв целиком."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Reservation": {
+        "type": "object",
+        "required": [
+          "id",
+          "order_id",
+          "status",
+          "created_at",
+          "expires_at",
+          "items"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "order_id": {
+            "$ref": "#/components/schemas/OrderId"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "cancelled", "confirmed", "expired"]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AllocatedQuantity"
+            },
+            "minItems": 1,
+            "description": "Исходное распределение резервируемого количества по складам."
+          }
+        }
+      },
+      "MovementType": {
+        "type": "string",
+        "enum": [
+          "receipt",
+          "write_off",
+          "reserve",
+          "release",
+          "sale",
+          "return",
+          "transfer_in",
+          "transfer_out",
+          "adjustment",
+          "defect_return",
+          "damage",
+          "defect_disposal"
+        ]
+      },
+      "StockMovement": {
+        "type": "object",
+        "required": [
+          "id",
+          "stock_item_id",
+          "warehouse_id",
+          "sku_id",
+          "type",
+          "quantity",
+          "quantity_before",
+          "quantity_after",
+          "reserved_before",
+          "reserved_after",
+          "reason",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "stock_item_id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "warehouse_id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "sku_id": {
+            "$ref": "#/components/schemas/SkuId"
+          },
+          "type": {
+            "$ref": "#/components/schemas/MovementType"
+          },
+          "quantity": {
+            "$ref": "#/components/schemas/PositiveQuantity",
+            "description": "Абсолютная величина операции. Направление определяется типом и остатками до и после."
+          },
+          "quantity_before": {
+            "$ref": "#/components/schemas/Quantity"
+          },
+          "quantity_after": {
+            "$ref": "#/components/schemas/Quantity"
+          },
+          "reserved_before": {
+            "$ref": "#/components/schemas/Quantity"
+          },
+          "reserved_after": {
+            "$ref": "#/components/schemas/Quantity"
+          },
+          "defective_before": {
+            "$ref": "#/components/schemas/Quantity",
+            "description": "Остаток брака до операции. Поле присутствует в записях об изменении брака."
+          },
+          "defective_after": {
+            "$ref": "#/components/schemas/Quantity",
+            "description": "Остаток брака после операции. Поле присутствует в записях об изменении брака."
+          },
+          "reason": {
+            "type": ["string", "null"],
+            "description": "Причина операции. Обязательна для списания и корректировки."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "dependentRequired": {
+          "defective_before": ["defective_after"],
+          "defective_after": ["defective_before"]
+        }
+      },
+      "StockReturn": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["warehouse_id", "sku_id", "quantity", "condition"],
+            "properties": {
+              "warehouse_id": {
+                "$ref": "#/components/schemas/Uuid"
+              },
+              "sku_id": {
+                "$ref": "#/components/schemas/SkuId"
+              },
+              "quantity": {
+                "$ref": "#/components/schemas/PositiveQuantity"
+              },
+              "condition": {
+                "type": "string",
+                "const": "sellable"
+              },
+              "reason": {
+                "$ref": "#/components/schemas/Reason"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "warehouse_id",
+              "sku_id",
+              "quantity",
+              "condition",
+              "reason"
+            ],
+            "properties": {
+              "warehouse_id": {
+                "$ref": "#/components/schemas/Uuid"
+              },
+              "sku_id": {
+                "$ref": "#/components/schemas/SkuId"
+              },
+              "quantity": {
+                "$ref": "#/components/schemas/PositiveQuantity"
+              },
+              "condition": {
+                "type": "string",
+                "const": "defective"
+              },
+              "reason": {
+                "$ref": "#/components/schemas/Reason"
+              }
+            },
+            "additionalProperties": false
+          }
+        ]
+      },
+      "DefectOperation": {
+        "type": "object",
+        "required": ["warehouse_id", "sku_id", "quantity", "type", "reason"],
+        "properties": {
+          "warehouse_id": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "sku_id": {
+            "$ref": "#/components/schemas/SkuId"
+          },
+          "quantity": {
+            "$ref": "#/components/schemas/PositiveQuantity"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["damage", "disposal"]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Error": {
+        "type": "object",
+        "required": ["detail"],
+        "properties": {
+          "detail": {
+            "type": "string"
+          }
+        }
+      },
+      "ValidationError": {
+        "type": "object",
+        "required": ["detail"],
+        "properties": {
+          "detail": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["loc", "msg", "type"],
+              "properties": {
+                "loc": {
+                  "type": "array",
+                  "items": {
+                    "type": ["string", "integer"]
+                  }
+                },
+                "msg": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
