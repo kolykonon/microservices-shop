@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=SERVICE_DIR / ".env", case_sensitive=False
     )
-    db_url: str
+    postgres_url: str
 
 
 settings = Settings()  # pyright: ignore[reportCallIssue]

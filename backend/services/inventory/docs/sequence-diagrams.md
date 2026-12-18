@@ -7,7 +7,7 @@
 - Для операций с остатками используются блокировки строк. При изменении нескольких позиций строки блокируются в согласованном порядке. Регистрация и изменение остатков согласуются с блокировкой склада, которую использует деактивация.
 - Изменяющие HTTP-запросы используют `Idempotency-Key`. Повтор запроса с тем же ключом и содержимым возвращает ранее сохранённый результат. Повтор с другим содержимым отклоняется. Результат и ключ сохраняются вместе с изменениями в транзакции.
 - После фиксации изменения остатков инвалидируются затронутые записи Redis. Для кэша используется TTL, а доступность при изменении остатков всегда проверяется в PostgreSQL.
-- Названия операций и событий на диаграммах описывают предполагаемые контракты разрабатываемого сервиса.
+- Order Service является оркестратором Saga оформления заказа. Складские команды Saga и их результаты передаются через RabbitMQ согласно [AsyncAPI](api-schema/asyncapi.yaml). HTTP-операции из OpenAPI являются альтернативным способом вызова складских операций.
 
 ## 1. Создание и редактирование склада
 
@@ -269,30 +269,30 @@ sequenceDiagram
 
 ## 8. Создание атомарного резерва под заказ
 
-Сервис заказов передаёт `order_id` и список SKU с количеством. Складской сервис подбирает позиции на активных складах и резервирует заказ целиком. Способ выбора склада пока не определён требованиями, поэтому на диаграмме используется общий подбор доступных позиций. Создание резерва сериализуется по `order_id` в пределах транзакции, а `UNIQUE (order_id)` защищает от дублирования записей.
+Сервис заказов передаёт команду `inventory.reservation.create.v1` с `order_id`, идентификатором Saga и списком SKU с количеством. Складской сервис подбирает позиции на активных складах и резервирует заказ целиком. Способ выбора склада пока не определён требованиями, поэтому на диаграмме используется общий подбор доступных позиций. Создание резерва сериализуется по `order_id` в пределах транзакции вместе с отменой, а `UNIQUE (order_id)` защищает от дублирования записей.
 
 ```mermaid
 sequenceDiagram
-    participant Order as Order Service
-    participant API as Inventory API
+    participant Order as Order Service (Saga)
+    participant MQ as RabbitMQ
+    participant Handler as Inventory Event Handler
     participant Service as ReservationService
     participant Repo as ReservationRepo и StockRepo
     participant DB as PostgreSQL
     participant Cache as Redis
 
-    Order->>API: Создать резерв для order_id и списка SKU
-    API->>Service: Резервирование заказа
+    Order-)MQ: inventory.reservation.create.v1
+    MQ-)Handler: Команда создания резерва
+    Handler->>Service: Резервирование заказа
     Service->>Repo: Начать транзакцию, сериализовать создание по order_id
     Repo->>DB: BEGIN, блокировка по order_id
-    Repo->>DB: SELECT reservations WHERE order_id = ...
-    DB-->>Repo: Существующий резерв или пусто
+    Repo->>DB: SELECT резерв и отметку отмены по order_id
+    DB-->>Repo: Резерв и сведения об отмене
     Repo-->>Service: Результат поиска
-    alt Резерв для заказа уже существует
-        Service->>Service: Сопоставить позиции и вернуть состояние резерва или конфликт
-        Service->>Repo: Завершить транзакцию
-        Repo->>DB: COMMIT
-        Service-->>API: Существующий резерв или конфликт
-        API-->>Order: Результат повторного запроса
+    alt Заказ отменён или резерв уже существует
+        Service->>Service: Проверить отмену, состав, статус и срок резерва
+        Service->>Repo: Сохранить результат команды
+        Repo->>DB: INSERT outbox_events, COMMIT
     else Резерв ещё не создан
         Service->>Repo: Получить и заблокировать подходящие складские позиции
         Repo->>DB: SELECT активные склады FOR SHARE
@@ -309,15 +309,15 @@ sequenceDiagram
             end
             Repo->>DB: INSERT outbox_events (успешный резерв, остатки), COMMIT
             Service->>Cache: Инвалидировать остатки
-            Service-->>API: Резерв и expires_at
-            API-->>Order: 201 Created
         else Хотя бы одной позиции недостаточно
             Service->>Repo: Сохранить результат отказа
             Repo->>DB: INSERT outbox_events (отказ резервирования), COMMIT
-            Service-->>API: Недостаточно товара
-            API-->>Order: 409 Conflict
         end
     end
+    Service-->>Handler: Результат сохранён
+    Handler-->>MQ: ACK
+    Note over DB,MQ: Outbox Relay публикует сохранённый результат
+    MQ-)Order: inventory.reservation.created.v1 / inventory.reservation.rejected.v1
 ```
 
 ## 9. Подтверждение резерва и частичная отгрузка
@@ -326,20 +326,22 @@ sequenceDiagram
 
 При полном подтверждении `quantity` и `reserved_quantity` уменьшаются на количество в резерве. При частичном подтверждении `quantity` уменьшается на фактически отгруженное количество, а `reserved_quantity` — на всё исходно зарезервированное количество.
 
+В Saga инициатором является Order, который отправляет `inventory.reservation.confirm.v1` после фактической отгрузки. Успех или окончательный бизнес-отказ публикуется через outbox в `inventory.reservation.confirmed.v1` или `inventory.reservation.confirmation_rejected.v1` соответственно.
+
 ```mermaid
 sequenceDiagram
-    participant Caller as Inventory API или обработчик события
+    participant Caller as Inventory API или обработчик команды
     participant Service as ReservationService
     participant Repo as ReservationRepo и StockRepo
     participant DB as PostgreSQL
     participant Cache as Redis
 
-    Caller->>Service: Подтвердить отгрузку (order_id, отгруженные позиции)
+    Caller->>Service: Подтвердить отгрузку (order_id, позиции, reservation_id для команды)
     Service->>Repo: Начать транзакцию, заблокировать резерв
     Repo->>DB: BEGIN, SELECT reservations FOR UPDATE
     DB-->>Repo: Статус, expires_at, позиции резерва
     Repo-->>Service: Резерв
-    alt Резерв pending и количества допустимы
+    alt Резерв pending, идентификаторы и количества допустимы
         Service->>Repo: Заблокировать все позиции резерва
         Repo->>DB: SELECT stock_items FOR UPDATE
         DB-->>Repo: Остатки
@@ -359,12 +361,12 @@ sequenceDiagram
             Service->>Cache: Инвалидировать остатки
             Service-->>Caller: Резерв подтверждён
         else Срок действия истёк
-            Service->>Repo: Завершить транзакцию без изменения остатков
+            Service->>Repo: Сохранить результат отказа команды в outbox
             Repo->>DB: COMMIT
             Service-->>Caller: Резерв просрочен
         end
     else Резерв отсутствует, закрыт или данные недопустимы
-        Service->>Repo: Завершить транзакцию без изменения остатков
+        Service->>Repo: Сохранить результат отказа команды в outbox
         Repo->>DB: COMMIT
         Service-->>Caller: Подтверждение отклонено
     end
@@ -372,11 +374,11 @@ sequenceDiagram
 
 ## 10. Отмена и автоматическое освобождение просроченного резерва
 
-Отмена заказа и истечение срока используют одну операцию освобождения. При отмене присваивается статус `cancelled`, при истечении — `expired`. Физический остаток сохраняется.
+Отмена заказа и истечение срока используют одну операцию освобождения. Order отправляет компенсирующую команду `inventory.reservation.cancel.v1`. При отмене действующего резерва присваивается статус `cancelled`, при истечении срока — `expired`. Физический остаток сохраняется. Результат команды публикуется как `inventory.reservation.cancellation_completed.v1` или `inventory.reservation.cancellation_rejected.v1`, а переход резерва в `expired` порождает самостоятельное событие `inventory.reservation.expired.v1`.
 
 ```mermaid
 sequenceDiagram
-    participant Order as Inventory API или обработчик отмены заказа
+    participant Order as Inventory API или обработчик команды отмены
     participant Worker as Планировщик
     participant Service as ReservationService
     participant Repo as ReservationRepo и StockRepo
@@ -392,8 +394,8 @@ sequenceDiagram
         Repo-->>Worker: Резервы для освобождения
         Worker->>Service: Освободить очередной просроченный резерв
     end
-    Service->>Repo: Начать транзакцию и заблокировать резерв
-    Repo->>DB: BEGIN, SELECT reservations FOR UPDATE
+    Service->>Repo: Начать транзакцию, сериализовать по order_id и заблокировать резерв
+    Repo->>DB: BEGIN, блокировка по order_id, SELECT reservations FOR UPDATE
     DB-->>Repo: Резерв и статус
     Repo-->>Service: Текущее состояние
     alt Резерв pending и условие освобождения выполнено
@@ -407,7 +409,16 @@ sequenceDiagram
         Repo->>DB: INSERT outbox_events, COMMIT
         Service->>Cache: Инвалидировать остатки
         Service-->>Service: Резерв освобождён
-    else Резерв завершён, отсутствует или ещё не просрочен
+    else Команда отмены, резерв отсутствует
+        Service->>Repo: Сохранить отметку отмены по order_id и успешный результат в outbox
+        Repo->>DB: COMMIT
+    else Команда отмены, резерв уже cancelled или expired
+        Service->>Repo: Сохранить успешный результат в outbox
+        Repo->>DB: COMMIT
+    else Команда отмены, резерв confirmed
+        Service->>Repo: Сохранить результат отказа в outbox
+        Repo->>DB: COMMIT
+    else Планировщик: резерв завершён, отсутствует или ещё не просрочен
         Service->>Repo: Завершить транзакцию без изменения остатков
         Repo->>DB: COMMIT
         Service-->>Service: Освобождение не требуется
@@ -419,7 +430,7 @@ sequenceDiagram
     end
 ```
 
-Планировщик обрабатывает найденные резервы по одному или небольшими партиями. Повторная проверка `status` и `expires_at` после блокировки защищает от гонки с подтверждением отгрузки.
+Планировщик обрабатывает найденные резервы по одному или небольшими партиями. Повторная проверка `status` и `expires_at` после блокировки защищает от гонки с подтверждением отгрузки. Отметка отмены без резерва защищает от запоздавшей команды создания.
 
 ## 11. Получение истории складских операций
 
@@ -488,9 +499,9 @@ sequenceDiagram
     end
 ```
 
-## 13. Обработка входящих событий RabbitMQ
+## 13. Обработка входящих сообщений RabbitMQ
 
-Предполагаемые события каталога и заказов передаются обработчикам RabbitMQ. Для `sku.created` принята автоматическая регистрация нулевых позиций на активных складах. Отмена заказа вызывает сценарий из раздела 10, подтверждение отгрузки — сценарий из раздела 9. Все операции обработчика выполняются в общей транзакции с записью `processed_events`, включая изменения и исходящие события вызываемого сервиса.
+Событие `catalog.sku.created.v1` вызывает автоматическую регистрацию нулевых позиций на активных складах. Order управляет резервом командами `inventory.reservation.create.v1`, `inventory.reservation.confirm.v1` и `inventory.reservation.cancel.v1`, которые запускают сценарии из разделов 8–10 соответственно. Все операции обработчика выполняются в общей транзакции с записью `processed_events`, включая изменения и исходящие события вызываемого сервиса.
 
 ```mermaid
 sequenceDiagram
@@ -501,22 +512,24 @@ sequenceDiagram
     participant Repo as Репозитории
     participant DB as PostgreSQL
 
-    Producer-)MQ: sku.created / order.cancelled / shipment.confirmed
-    MQ-)Handler: Событие с event_id
+    Producer-)MQ: catalog.sku.created.v1 / команды управления резервом
+    MQ-)Handler: Сообщение с event_id
     Handler->>Repo: Начать транзакцию и зарегистрировать event_id
     Repo->>DB: BEGIN, INSERT processed_events ON CONFLICT DO NOTHING
     DB-->>Repo: Добавлена строка или идентификатор уже существует
     Repo-->>Handler: Результат регистрации
-    alt Событие обработано ранее
+    alt Сообщение обработано ранее
         Handler->>Repo: Завершить транзакцию
         Repo->>DB: COMMIT
         Handler-->>MQ: ACK
-    else Новое событие
+    else Новое сообщение
         alt SKU создан
             Handler->>Service: Зарегистрировать SKU на активных складах
-        else Заказ отменён
+        else Команда создания резерва
+            Handler->>Service: Зарезервировать все товары заказа
+        else Команда отмены резерва
             Handler->>Service: Освободить резерв
-        else Отгрузка подтверждена
+        else Команда подтверждения отгрузки
             Handler->>Service: Подтвердить резерв и списать товар
         end
         Service->>Repo: Применить бизнес-операцию в общей транзакции
@@ -542,7 +555,7 @@ sequenceDiagram
 
 ## 14. Публикация результатов резервирования и событий изменения остатков
 
-При изменении физического или зарезервированного количества сервис добавляет событие изменения остатка в `outbox_events`. При создании резерва там же записывается результат резервирования. Для уведомления о низком остатке принято правило перехода доступного количества через заданный порог вниз. Сам порог и его хранение предстоит определить.
+При изменении физического или зарезервированного количества сервис сохраняет итоговый остаток с новой `stock_version` и событие `inventory.stock.changed.v1` в `outbox_events`. Результат складской команды Saga и событие истечения срока резерва также сохраняются в outbox. Для уведомления о низком остатке принято правило перехода доступного количества через заданный порог вниз. Сам порог и его хранение предстоит определить.
 
 ```mermaid
 sequenceDiagram
@@ -556,13 +569,13 @@ sequenceDiagram
     Service->>Repo: Сохранить результат складской операции
     Repo->>DB: BEGIN, изменения остатков и истории по необходимости
     opt Изменился остаток
-        Repo->>DB: INSERT outbox_events (stock.changed)
+        Repo->>DB: INSERT outbox_events (inventory.stock.changed.v1)
         opt Доступный остаток достиг порога низкого остатка сверху
-            Repo->>DB: INSERT outbox_events (stock.low)
+            Repo->>DB: INSERT outbox_events (inventory.stock.low.v1)
         end
     end
-    opt Получен результат резервирования
-        Repo->>DB: INSERT outbox_events (reservation.created / reservation.rejected)
+    opt Получен результат команды Saga или резерв истёк
+        Repo->>DB: INSERT outbox_events (результат команды / reservation.expired)
     end
     Repo->>DB: COMMIT
     Repo-->>Service: Результат сохранён
@@ -571,11 +584,11 @@ sequenceDiagram
         DB-->>Relay: События с постоянным event_id
         loop Для каждого события
             Relay->>MQ: Опубликовать событие
-            alt Брокер подтвердил публикацию
+            alt Брокер подтвердил публикацию и сообщение маршрутизировано
                 MQ-->>Relay: Publisher confirm
                 Relay->>DB: Установить published_at
                 MQ-)Consumer: Доставить событие
-            else Ошибка или подтверждение не получено
+            else Ошибка, нет маршрута или подтверждение не получено
                 Relay->>DB: Записать retry_count и last_error
             end
         end
@@ -587,7 +600,8 @@ sequenceDiagram
 ## Решения, требующие уточнения
 
 - Правило выбора складов для резерва и распределения одного SKU между складами.
-- Контракт создания SKU и автоматической регистрации на складах, включая новые склады.
+- Правило регистрации ранее созданных SKU при создании нового склада.
+- Продление срока резерва между оплатой и фактической отгрузкой.
 - Семантика частичного подтверждения, если допускаются несколько отгрузок одного заказа.
 - Модель отдельного учёта брака и причины списания брака.
 - Порог низкого остатка и способ его хранения.

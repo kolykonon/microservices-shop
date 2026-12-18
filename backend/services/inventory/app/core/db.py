@@ -12,6 +12,6 @@ class Base(DeclarativeBase):
     pass
 
 
-get_session = make_dependency(settings.db_url)
+get_session = make_dependency(settings.postgres_url)
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]

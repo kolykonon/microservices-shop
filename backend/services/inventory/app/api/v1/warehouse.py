@@ -1,8 +1,7 @@
 from fastapi import APIRouter
 
+from app.api.deps import WarehouseServiceDep
 from app.schemas.warehouse import WarehouseCreate, WarehouseRead
-
-from ..deps import WarehouseServiceDep
 
 router = APIRouter(prefix="/warehouse", tags=["warehouses"])
 

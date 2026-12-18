@@ -10,8 +10,8 @@ COPY libs/ libs/
 
 RUN uv sync --frozen --no-dev
 
-COPY services/auth/ services/auth/
+COPY services/inventory/ services/inventory/
 
-WORKDIR /app/services/auth
+WORKDIR /app/services/inventory
 
-CMD ["sh", "-c", "/app/.venv/bin/alembic upgrade head && /app/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+CMD ["sh", "-c", "/app/.venv/bin/alembic upgrade head && /app/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"]

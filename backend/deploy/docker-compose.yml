@@ -169,12 +169,12 @@ services:
       - JWT_PUBLIC_KEY_PATH=/keys/public.pem
       - POSTGRES_URL=postgresql+asyncpg://${INVENTORY_DB_USER}:${INVENTORY_DB_PASSWORD}@postgres:5432/${INVENTORY_DB_NAME}
     volumes:
+      - ../services/inventory/app:/app/services/inventory/app
       - ../keys/public.pem:/keys/public.pem:ro
     ports: [ "8005:8000" ]
     depends_on:
       postgres:
         condition: service_healthy
-
 
 volumes:
   pgdata:

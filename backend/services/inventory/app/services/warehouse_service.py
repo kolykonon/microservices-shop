@@ -66,7 +66,7 @@ class WarehouseService:
                         "Error while creating new warehouse"
                     ) from e
 
-    async def get_warehouse(self, warehouse_id: int) -> WarehouseRead:
+    async def get_warehouse(self, warehouse_id: int) -> WarehouseRead | None:
         """
         Method for reading warehouse in database.
         :param warehouse_id: id of warehouse
