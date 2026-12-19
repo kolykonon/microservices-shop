@@ -1,82 +1,56 @@
 from uuid import UUID
 
-from sqlalchemy import (
-    Boolean,
-    ForeignKey,
-    Integer,
-    String,
-    UniqueConstraint,
-    Uuid,
-)
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import Boolean, String, UniqueConstraint, Uuid, true
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
-from libs.mixins import IDMixin, TimeStampMixin
-
-
-class WarehouseCell(Base, IDMixin, TimeStampMixin):
-    """Class that represents warehouse cell, that stores products."""
-
-    __tablename__ = "warehouse_cells"
-    __table_args__ = (
-        UniqueConstraint("warehouse_id", "code"),
-    )  # cell code is unique inside warehouse
-
-    warehouse_id: Mapped[UUID] = mapped_column(
-        ForeignKey("warehouses.id", ondelete="CASCADE")
-    )
-    code: Mapped[str] = mapped_column(
-        String(100),
-        nullable=False,
-    )
-    sku: Mapped[str | None] = mapped_column(
-        String(255),
-        nullable=True,
-    )  # foreign key on products (if null, cell is empty)
-    quantity: Mapped[int | None] = mapped_column(
-        Integer,
-        nullable=False,
-        default=0,
-        server_default="0",
-    )
-    capacity: Mapped[int] = mapped_column(
-        Integer,
-        nullable=False,
-    )
-    warehouse: Mapped["Warehouse"] = relationship(
-        back_populates="cells",
-    )
+from libs.mixins import TimeStampMixin
 
 
 class Warehouse(Base, TimeStampMixin):
-    """Warehouse class. Contains list of cells that stores products."""
+    """Склад с уникальным названием и структурированным адресом.
+
+    Attributes:
+        id: Уникальный идентификатор склада.
+        name: Название склада.
+        country: Страна.
+        region: Регион.
+        city: Город.
+        street: Улица.
+        building: Номер здания.
+        postal_code: Почтовый индекс.
+        is_active: Признак активности склада.
+        created_at: Время создания записи.
+        updated_at: Время последнего обновления записи.
+    """
 
     __tablename__ = "warehouses"
 
     __table_args__ = (
         UniqueConstraint("name", name="uq_warehouses_name"),
-        UniqueConstraint("address", name="uq_warehouses_address"),
-    )  # name and adress are unique, name is used in service to define domain exception
+        UniqueConstraint(
+            "country",
+            "region",
+            "city",
+            "street",
+            "building",
+            name="uq_warehouses_address",  # ограничение на весь составной адресс
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(
         Uuid,
         primary_key=True,
     )
-    name: Mapped[str] = mapped_column(
-        String(255),
-        index=True,
-        nullable=False,
-    )
-    address: Mapped[str] = mapped_column(
-        String(300),
-        nullable=False,
-    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    country: Mapped[str] = mapped_column(String(30), nullable=False)
+    region: Mapped[str] = mapped_column(String(50), nullable=False)
+    city: Mapped[str] = mapped_column(String(50))
+    street: Mapped[str] = mapped_column(String(100), nullable=False)
+    building: Mapped[str] = mapped_column(String(25), nullable=False)
+    postal_code: Mapped[str] = mapped_column(String(6), nullable=False)
     is_active: Mapped[bool] = mapped_column(
         Boolean,
         default=True,
-        server_default="true",
-    )
-    cells: Mapped[list[WarehouseCell]] = relationship(
-        back_populates="warehouse",
-        cascade="all, delete-orphan",  # if we delete warehouse, cells deletes too
+        server_default=true(),
     )

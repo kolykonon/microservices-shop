@@ -15,3 +15,5 @@ keys
 node_modules
 .mypy_cache
 .pytest_cache
+.agents
+.codex

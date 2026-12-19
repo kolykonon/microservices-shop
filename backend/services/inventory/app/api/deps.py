@@ -3,25 +3,20 @@ from typing import Annotated
 from fastapi import Depends
 
 from app.core.db import SessionDep
-from app.models.warehouse import Warehouse
 from app.repositories.warehouse_repo import WarehouseRepo
 from app.services.warehouse_service import WarehouseService
 
 
-def get_warehouse_repo(
-    session: SessionDep,
-    model: type[Warehouse],
-) -> WarehouseRepo:
-    return WarehouseRepo(session, model)
+async def get_warehouse_service(session: SessionDep) -> WarehouseService:
+    """Создать сервис складов для текущего запроса.
 
+    Args:
+        session: Сессия базы данных текущего запроса.
 
-WarehouseRepoDep = Annotated[WarehouseRepo, Depends(get_warehouse_repo)]
-
-
-def get_warehouse_service(
-    repo: WarehouseRepoDep,
-) -> WarehouseService:
-    return WarehouseService(repo)
+    Returns:
+        Сервис складов с репозиторием, использующим переданную сессию.
+    """
+    return WarehouseService(WarehouseRepo(session))
 
 
 WarehouseServiceDep = Annotated[WarehouseService, Depends(get_warehouse_service)]

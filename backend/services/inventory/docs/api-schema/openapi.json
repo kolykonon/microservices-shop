@@ -63,7 +63,7 @@
       "get": {
         "tags": ["Склады"],
         "summary": "Получить список складов",
-        "description": "Доступно авторизованным пользователям. Для карты передайте active_only=true и используйте адреса из ответа. Порядок выдачи по id.",
+        "description": "Доступно авторизованным пользователям. Для карты передайте active_only=true и используйте компоненты адреса из ответа. Порядок выдачи по id.",
         "operationId": "listWarehouses",
         "parameters": [
           {
@@ -152,7 +152,7 @@
       "patch": {
         "tags": ["Склады"],
         "summary": "Изменить название или адрес склада",
-        "description": "Доступно администратору. Передайте хотя бы одно изменяемое поле.",
+        "description": "Доступно администратору. Передайте хотя бы одно изменяемое поле со строковым значением. Пропущенные поля и поля со значением null сохраняют прежние значения.",
         "operationId": "updateWarehouse",
         "parameters": [
           {
@@ -1246,60 +1246,166 @@
       },
       "WarehouseCreate": {
         "type": "object",
-        "required": ["name", "address"],
+        "description": "Название склада, страна, регион и город не могут содержать цифры. Каждое поле должно содержать хотя бы один непробельный символ.",
+        "required": [
+          "name",
+          "country",
+          "region",
+          "city",
+          "street",
+          "building",
+          "postal_code"
+        ],
         "properties": {
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 255
+            "maxLength": 100,
+            "pattern": "^(?=\\s*\\S)\\D+$"
           },
-          "address": {
+          "country": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 300,
-            "description": "Почтовый адрес одной строкой. Клиент может использовать его для геокодирования."
+            "maxLength": 30,
+            "pattern": "^(?=\\s*\\S)\\D+$"
+          },
+          "region": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50,
+            "pattern": "^(?=\\s*\\S)\\D+$"
+          },
+          "city": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50,
+            "pattern": "^(?=\\s*\\S)\\D+$"
+          },
+          "street": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "\\S"
+          },
+          "building": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 25,
+            "pattern": "\\S"
+          },
+          "postal_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 6,
+            "pattern": "\\S"
           }
         },
         "additionalProperties": false
       },
       "WarehouseUpdate": {
         "type": "object",
+        "description": "Название склада, страна, регион и город не могут содержать цифры. Каждое строковое значение должно содержать хотя бы один непробельный символ.",
         "properties": {
           "name": {
-            "type": "string",
+            "type": ["string", "null"],
             "minLength": 1,
-            "maxLength": 255
+            "maxLength": 100,
+            "pattern": "^(?=\\s*\\S)\\D+$"
           },
-          "address": {
-            "type": "string",
+          "country": {
+            "type": ["string", "null"],
             "minLength": 1,
-            "maxLength": 300,
-            "description": "Почтовый адрес одной строкой. Клиент может использовать его для геокодирования."
+            "maxLength": 30,
+            "pattern": "^(?=\\s*\\S)\\D+$"
+          },
+          "region": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 50,
+            "pattern": "^(?=\\s*\\S)\\D+$"
+          },
+          "city": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 50,
+            "pattern": "^(?=\\s*\\S)\\D+$"
+          },
+          "street": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "\\S"
+          },
+          "building": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 25,
+            "pattern": "\\S"
+          },
+          "postal_code": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 6,
+            "pattern": "\\S"
           }
         },
-        "minProperties": 1,
+        "not": {
+          "additionalProperties": {
+            "type": "null"
+          }
+        },
         "additionalProperties": false
       },
       "Warehouse": {
         "type": "object",
-        "required": ["id", "name", "address", "is_active"],
+        "required": [
+          "id",
+          "name",
+          "country",
+          "region",
+          "city",
+          "street",
+          "building",
+          "postal_code",
+          "is_active",
+          "created_at",
+          "updated_at"
+        ],
         "properties": {
           "id": {
             "$ref": "#/components/schemas/Uuid"
           },
           "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255
+            "type": "string"
           },
-          "address": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 300,
-            "description": "Почтовый адрес одной строкой. Клиент может использовать его для геокодирования."
+          "country": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "street": {
+            "type": "string"
+          },
+          "building": {
+            "type": "string"
+          },
+          "postal_code": {
+            "type": "string"
           },
           "is_active": {
             "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

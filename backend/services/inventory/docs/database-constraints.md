@@ -3,7 +3,7 @@
 ## `warehouses`
 
 - `PRIMARY KEY (id)` идентифицирует склад.
-- `name` обязателен и уникален (`UNIQUE (name)`). В текущей модели адрес представлен одним полем `address` и тоже обязателен и уникален (`UNIQUE (address)`).
+- `name` обязателен и уникален (`UNIQUE (name)`).
 - `is_active` обязателен. Новый склад активен по умолчанию (`DEFAULT true`).
 
 ## `stock_items`
