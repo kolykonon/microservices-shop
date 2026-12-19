@@ -71,6 +71,12 @@ jobs:
         working-directory: backend/services/auth
         run: uv run pytest -v
 
+      - name: Pytest inventory
+        working-directory: backend/services/inventory
+        env:
+          INVENTORY_TEST_POSTGRES_URL: ${{ env.POSTGRES_URL }}
+        run: uv run pytest -v
+
       - name: Alembic check
         working-directory: backend/services/auth
         run: |
